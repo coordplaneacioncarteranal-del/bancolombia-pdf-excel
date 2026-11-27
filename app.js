@@ -68,12 +68,12 @@ const MODES = {
     btnText: "Seleccionar Excel SuChance",
     mergedFilename: "SuChance_Consolidado.xlsx",
     columns: [
-      { key: "fecha", label: "Fecha Pago", aliases: ["fecha pago", "fecha de pago", "fecha"], type: "date", width: 15 },
-      { key: "idOficina", label: "id oficina", aliases: ["id oficina", "id_oficina", "cod oficina", "codigo oficina"], type: "id", width: 14 },
+      { key: "fecha", label: "Fecha Pago", aliases: ["fecha", "fecha pago", "fecha de pago"], type: "date", width: 15 },
+      { key: "idOficina", label: "id oficina", aliases: ["ide oficina", "id oficina", "id_oficina", "cod oficina", "codigo oficina"], type: "id", width: 14 },
       { key: "nomOficina", label: "nom oficina", aliases: ["nom oficina", "nom_oficina", "nombre oficina", "oficina"], type: "text", width: 26 },
       { key: "cliente", label: "Nombre Cliente", aliases: ["nombre cliente", "nombre_cliente", "cliente", "nombre"], type: "text", width: 30 },
       { key: "valor", label: "Valor Recaudo", aliases: ["valor recaudo", "valor_recaudo", "valor recaudado", "valor"], type: "currency", width: 18 },
-      { key: "cc", label: "cc", aliases: ["cc", "c c", "cedula", "documento", "identificacion", "nit"], type: "id", width: 16 },
+      { key: "cc", label: "cc", aliases: ["referencia de pago", "referencia pago", "referencia", "cc", "c c", "cedula", "documento", "identificacion", "nit"], type: "id", width: 18 },
     ],
   },
   pagatodo: {
@@ -230,8 +230,8 @@ function parseExcelDate(raw) {
     return { date: new Date(Date.UTC(yyyy, raw.getUTCMonth(), raw.getUTCDate())), display: `${yyyy}/${mm}/${dd}` };
   }
   if (typeof raw === "number" && raw > 20000 && raw < 80000) {
-    // Número serial de fecha en Excel
-    const parsed = XLSX.SSF.parse_date_code(raw);
+    // Número serial de fecha en Excel (Math.floor elimina la hora de pago)
+    const parsed = XLSX.SSF.parse_date_code(Math.floor(raw));
     if (parsed && parsed.y) {
       const mm = String(parsed.m).padStart(2, "0");
       const dd = String(parsed.d).padStart(2, "0");
@@ -536,7 +536,7 @@ async function parseRecaudoExcel(file, modeId) {
   showStatus(`Leyendo "${file.name}" (${modeCfg.label})...`);
 
   const buffer = await file.arrayBuffer();
-  const wb = XLSX.read(buffer, { type: "array", cellDates: true });
+  const wb = XLSX.read(buffer, { type: "array", cellDates: false });
   if (!wb.SheetNames || wb.SheetNames.length === 0) {
     throw new Error(`El archivo "${file.name}" no contiene hojas.`);
   }
