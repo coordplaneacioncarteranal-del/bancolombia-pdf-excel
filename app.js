@@ -73,7 +73,7 @@ const MODES = {
       { key: "nomOficina", label: "nom oficina", aliases: ["nom oficina", "nom_oficina", "nombre oficina", "oficina"], type: "text", width: 26 },
       { key: "cliente", label: "Nombre Cliente", aliases: ["nombre cliente", "nombre_cliente", "cliente", "nombre"], type: "text", width: 30 },
       { key: "valor", label: "Valor Recaudo", aliases: ["valor recaudo", "valor_recaudo", "valor recaudado", "valor"], type: "currency", width: 18 },
-      { key: "cc", label: "cc", aliases: ["referencia de pago", "referencia pago", "referencia", "cc", "c c", "cedula", "documento", "identificacion", "nit"], type: "id", width: 18 },
+      { key: "cc", label: "cc", aliases: ["referencia de pago", "referencia pago", "cc", "c c"], type: "id", width: 18 },
     ],
   },
   pagatodo: {
@@ -474,23 +474,26 @@ async function parseBancolombiaPdf(file) {
 // ============================================================
 
 function matchColumnIndex(headerRow, colDef, usedIndices) {
-  const targets = [colDef.label, ...(colDef.aliases || [])].map(normalizeHeader);
+  // Prioridad: primero los aliases definidos en orden, luego el label de salida
+  const targets = [...(colDef.aliases || []), colDef.label].map(normalizeHeader);
 
-  // 1. Coincidencia exacta normalizada
-  for (let i = 0; i < headerRow.length; i++) {
-    if (usedIndices.has(i)) continue;
-    const h = normalizeHeader(headerRow[i]);
-    if (!h) continue;
-    if (targets.includes(h)) return i;
+  // 1. Coincidencia exacta normalizada (respetando el orden de prioridad de targets)
+  for (const t of targets) {
+    if (!t) continue;
+    for (let i = 0; i < headerRow.length; i++) {
+      if (usedIndices.has(i)) continue;
+      const h = normalizeHeader(headerRow[i]);
+      if (h && h === t) return i;
+    }
   }
 
-  // 2. Coincidencia parcial (ej: "terminal volumen ..." contiene "terminal volumen")
-  for (let i = 0; i < headerRow.length; i++) {
-    if (usedIndices.has(i)) continue;
-    const h = normalizeHeader(headerRow[i]);
-    if (!h) continue;
-    for (const t of targets) {
-      if (t.length >= 4 && (h.includes(t) || t.includes(h))) {
+  // 2. Coincidencia parcial (respetando prioridad de targets)
+  for (const t of targets) {
+    if (t.length < 4) continue;
+    for (let i = 0; i < headerRow.length; i++) {
+      if (usedIndices.has(i)) continue;
+      const h = normalizeHeader(headerRow[i]);
+      if (h && (h.includes(t) || t.includes(h))) {
         return i;
       }
     }
