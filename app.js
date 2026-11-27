@@ -1,4 +1,4 @@
-/* global pdfjsLib, ExcelJS */
+/* global pdfjsLib, XLSX, ExcelJS */
 
 pdfjsLib.GlobalWorkerOptions.workerSrc =
   "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
@@ -9,17 +9,118 @@ const FOOTER_RE = /^P[áa]gina\s+\d+\s*de\s*\d+$/i;
 const DEFAULT_BOUNDS = [70.0, 238.0, 327.0, 396.0, 465.0, 525.0];
 const MAX_PREVIEW_ROWS = 500;
 
+// ============================================================
+// CONFIGURACIÓN DE MÓDULOS
+// ============================================================
+
+const MODES = {
+  bancolombia: {
+    id: "bancolombia",
+    kind: "pdf",
+    label: "Bancolombia",
+    title: "PDF Bancolombia → Excel (1 sola hoja)",
+    desc: "Extrae todas las páginas del extracto/movimientos de Bancolombia en una sola hoja con totales, filtros y ceros a la izquierda.",
+    accept: ".pdf,application/pdf",
+    dropTitle: "Arrastra aquí tus PDF de Bancolombia",
+    dropSubtitle: "o haz clic para seleccionar uno o varios archivos PDF desde tu computador",
+    btnText: "Seleccionar PDF",
+    mergedFilename: "Bancolombia_Consolidado.xlsx",
+    columns: [
+      { key: "fecha", label: "FECHA", type: "date", width: 14 },
+      { key: "descripcion", label: "DESCRIPCIÓN", type: "text", width: 36 },
+      { key: "sucursal", label: "SUCURSAL/CANAL", type: "text", width: 20 },
+      { key: "ref1", label: "REFERENCIA 1", type: "id", width: 28 },
+      { key: "ref2", label: "REFERENCIA 2", type: "id", width: 22 },
+      { key: "documento", label: "DOCUMENTO", type: "id", width: 15 },
+      { key: "valor", label: "VALOR", type: "currency", width: 18 },
+    ],
+  },
+  ganagana: {
+    id: "ganagana",
+    kind: "excel",
+    label: "GanaGana",
+    title: "Excel GanaGana → Columnas depuradas (1 sola hoja)",
+    desc: "Deja únicamente las 7 columnas requeridas de GanaGana, limpias, formateadas y con fila de TOTAL.",
+    accept: ".xlsx,.xls,.csv",
+    dropTitle: "Arrastra aquí tus archivos Excel de GanaGana",
+    dropSubtitle: "Formatos admitidos: .xlsx, .xls, .csv (uno o varios archivos)",
+    btnText: "Seleccionar Excel GanaGana",
+    mergedFilename: "GanaGana_Consolidado.xlsx",
+    columns: [
+      { key: "fecha", label: "FECHA", aliases: ["fecha", "fecha recaudo", "fecha pago"], type: "date", width: 14 },
+      { key: "oficina", label: "Nombre Oficina", aliases: ["nombre oficina", "oficina", "nom oficina"], type: "text", width: 24 },
+      { key: "colilla", label: "Colilla", aliases: ["colilla", "no colilla", "numero colilla"], type: "id", width: 15 },
+      { key: "cliente", label: "Nombre Cliente", aliases: ["nombre cliente", "cliente", "nombre"], type: "text", width: 30 },
+      { key: "factura", label: "Número Factura", aliases: ["numero factura", "no factura", "nro factura", "factura"], type: "id", width: 18 },
+      { key: "valor", label: "Valor Recaudado", aliases: ["valor recaudado", "valor recaudo", "valor"], type: "currency", width: 18 },
+      { key: "referencia", label: "Referencia de Pago", aliases: ["referencia de pago", "referencia pago", "referencia"], type: "id", width: 20 },
+    ],
+  },
+  suchance: {
+    id: "suchance",
+    kind: "excel",
+    label: "SuChance",
+    title: "Excel SuChance → Columnas depuradas (1 sola hoja)",
+    desc: "Deja únicamente las 6 columnas requeridas de SuChance, limpias, formateadas y con fila de TOTAL.",
+    accept: ".xlsx,.xls,.csv",
+    dropTitle: "Arrastra aquí tus archivos Excel de SuChance",
+    dropSubtitle: "Formatos admitidos: .xlsx, .xls, .csv (uno o varios archivos)",
+    btnText: "Seleccionar Excel SuChance",
+    mergedFilename: "SuChance_Consolidado.xlsx",
+    columns: [
+      { key: "fecha", label: "Fecha Pago", aliases: ["fecha pago", "fecha de pago", "fecha"], type: "date", width: 15 },
+      { key: "idOficina", label: "id oficina", aliases: ["id oficina", "id_oficina", "cod oficina", "codigo oficina"], type: "id", width: 14 },
+      { key: "nomOficina", label: "nom oficina", aliases: ["nom oficina", "nom_oficina", "nombre oficina", "oficina"], type: "text", width: 26 },
+      { key: "cliente", label: "Nombre Cliente", aliases: ["nombre cliente", "nombre_cliente", "cliente", "nombre"], type: "text", width: 30 },
+      { key: "valor", label: "Valor Recaudo", aliases: ["valor recaudo", "valor_recaudo", "valor recaudado", "valor"], type: "currency", width: 18 },
+      { key: "cc", label: "cc", aliases: ["cc", "c c", "cedula", "documento", "identificacion", "nit"], type: "id", width: 16 },
+    ],
+  },
+  pagatodo: {
+    id: "pagatodo",
+    kind: "excel",
+    label: "Paga Todo",
+    title: "Excel Paga Todo → Columnas depuradas (1 sola hoja)",
+    desc: "Deja únicamente las 10 columnas requeridas de Paga Todo, limpias, formateadas y con fila de TOTAL.",
+    accept: ".xlsx,.xls,.csv",
+    dropTitle: "Arrastra aquí tus archivos Excel de Paga Todo",
+    dropSubtitle: "Formatos admitidos: .xlsx, .xls, .csv (uno o varios archivos)",
+    btnText: "Seleccionar Excel Paga Todo",
+    mergedFilename: "PagaTodo_Consolidado.xlsx",
+    columns: [
+      { key: "fecha", label: "Fecha", aliases: ["fecha", "fecha transaccion", "fecha pago"], type: "date", width: 15 },
+      { key: "tipoUsuario", label: "Tipo de Usuario", aliases: ["tipo de usuario", "tipo usuario", "tipo_usuario"], type: "text", width: 18 },
+      { key: "usuario", label: "Usuario", aliases: ["usuario", "user"], type: "text", width: 18 },
+      { key: "terminal", label: "Terminal (Volumen)", aliases: ["terminal volumen", "terminal (volumen", "terminal (volumen)", "terminal"], type: "text", width: 22 },
+      { key: "cedula", label: "cedula", aliases: ["cedula", "cc", "documento", "identificacion"], type: "id", width: 16 },
+      { key: "nombre", label: "NOMBRE", aliases: ["nombre", "nombre cliente", "cliente"], type: "text", width: 28 },
+      { key: "telefono", label: "TELEFONO", aliases: ["telefono", "celular", "tel"], type: "id", width: 16 },
+      { key: "idTransaccion", label: "Id Transaccion", aliases: ["id transaccion", "id_transaccion", "id trans"], type: "id", width: 18 },
+      { key: "valor", label: "Valor", aliases: ["valor", "valor recaudo", "valor recaudado", "monto"], type: "currency", width: 18 },
+      { key: "numTransaccion", label: "Numero Transaccion", aliases: ["numero transaccion", "nro transaccion", "no transaccion", "num transaccion"], type: "id", width: 20 },
+    ],
+  },
+};
+
 const state = {
-  files: [], // { name, baseName, metadata, records, totalPages }
+  mode: "bancolombia",
+  files: [], // { name, baseName, mode, metadata, rows, totalPages, warnings }
   activeIndex: 0,
 };
 
 // DOM elements
+const modeTabs = document.querySelectorAll(".mode-tab");
+const modeTitle = document.getElementById("modeTitle");
+const modeDesc = document.getElementById("modeDesc");
+const modeColsWrap = document.getElementById("modeColsWrap");
 const dropZone = document.getElementById("dropZone");
+const dropTitle = document.getElementById("dropTitle");
+const dropSubtitle = document.getElementById("dropSubtitle");
 const fileInput = document.getElementById("fileInput");
 const selectBtn = document.getElementById("selectBtn");
 const statusBar = document.getElementById("statusBar");
 const statusText = document.getElementById("statusText");
+const warnBox = document.getElementById("warnBox");
 const errorBox = document.getElementById("errorBox");
 const resultsSection = document.getElementById("resultsSection");
 const multiFileBar = document.getElementById("multiFileBar");
@@ -31,21 +132,21 @@ const activeFileName = document.getElementById("activeFileName");
 const activeMetaLine = document.getElementById("activeMetaLine");
 const downloadBtn = document.getElementById("downloadBtn");
 const resetBtn = document.getElementById("resetBtn");
-const kpiPages = document.getElementById("kpiPages");
-const kpiCount = document.getElementById("kpiCount");
-const kpiCredits = document.getElementById("kpiCredits");
-const kpiDebits = document.getElementById("kpiDebits");
-const kpiNet = document.getElementById("kpiNet");
+const kpiGrid = document.getElementById("kpiGrid");
 const searchInput = document.getElementById("searchInput");
 const filteredBadge = document.getElementById("filteredBadge");
+const previewHead = document.getElementById("previewHead");
 const previewBody = document.getElementById("previewBody");
 const previewFooter = document.getElementById("previewFooter");
 
-// Formatters
+// ============================================================
+// UTILIDADES
+// ============================================================
+
 function formatCurrency(val) {
   return (
     "$" +
-    Number(val).toLocaleString("en-US", {
+    Number(val || 0).toLocaleString("en-US", {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     })
@@ -53,8 +154,26 @@ function formatCurrency(val) {
 }
 
 function sanitizeSheetName(name) {
-  const cleaned = name.replace(/[\\/*?:[\]]/g, "").trim();
-  return cleaned.slice(0, 31) || "Movimientos";
+  const cleaned = String(name || "").replace(/[\\/*?:[\]]/g, "").trim();
+  return cleaned.slice(0, 31) || "Datos";
+}
+
+function normalizeHeader(str) {
+  return String(str || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[()_.\-:/]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
 function showStatus(msg) {
@@ -66,6 +185,15 @@ function hideStatus() {
   statusBar.classList.add("hidden");
 }
 
+function showWarning(msg) {
+  warnBox.textContent = msg;
+  warnBox.classList.remove("hidden");
+}
+
+function hideWarning() {
+  warnBox.classList.add("hidden");
+}
+
 function showError(msg) {
   errorBox.textContent = msg;
   errorBox.classList.remove("hidden");
@@ -75,8 +203,73 @@ function hideError() {
   errorBox.classList.add("hidden");
 }
 
+function parseNumericValue(raw) {
+  if (typeof raw === "number" && !Number.isNaN(raw)) return raw;
+  if (raw === null || raw === undefined) return 0;
+  let s = String(raw).trim();
+  if (!s) return 0;
+  s = s.replace(/[$\s]/g, "");
+  // Detectar formato europeo/colombiano (1.234,56) vs US (1,234.56)
+  if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) {
+    s = s.replace(/\./g, "").replace(",", ".");
+  } else if (/^-?\d+,\d{1,2}$/.test(s)) {
+    s = s.replace(",", ".");
+  } else {
+    s = s.replace(/,/g, "");
+  }
+  const n = parseFloat(s);
+  return Number.isNaN(n) ? 0 : n;
+}
+
+function parseExcelDate(raw) {
+  if (raw === null || raw === undefined || raw === "") return { date: null, display: "" };
+  if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
+    const yyyy = raw.getUTCFullYear();
+    const mm = String(raw.getUTCMonth() + 1).padStart(2, "0");
+    const dd = String(raw.getUTCDate()).padStart(2, "0");
+    return { date: new Date(Date.UTC(yyyy, raw.getUTCMonth(), raw.getUTCDate())), display: `${yyyy}/${mm}/${dd}` };
+  }
+  if (typeof raw === "number" && raw > 20000 && raw < 80000) {
+    // Número serial de fecha en Excel
+    const parsed = XLSX.SSF.parse_date_code(raw);
+    if (parsed && parsed.y) {
+      const mm = String(parsed.m).padStart(2, "0");
+      const dd = String(parsed.d).padStart(2, "0");
+      return { date: new Date(Date.UTC(parsed.y, parsed.m - 1, parsed.d)), display: `${parsed.y}/${mm}/${dd}` };
+    }
+  }
+  const s = String(raw).trim();
+  // YYYY-MM-DD o YYYY/MM/DD (con o sin hora)
+  let m = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  if (m) {
+    const yyyy = Number(m[1]), mm = Number(m[2]), dd = Number(m[3]);
+    return {
+      date: new Date(Date.UTC(yyyy, mm - 1, dd)),
+      display: `${yyyy}/${String(mm).padStart(2, "0")}/${String(dd).padStart(2, "0")}`,
+    };
+  }
+  // DD/MM/YYYY o DD-MM-YYYY
+  m = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
+  if (m) {
+    const dd = Number(m[1]), mm = Number(m[2]), yyyy = Number(m[3]);
+    return {
+      date: new Date(Date.UTC(yyyy, mm - 1, dd)),
+      display: `${yyyy}/${String(mm).padStart(2, "0")}/${String(dd).padStart(2, "0")}`,
+    };
+  }
+  return { date: null, display: s };
+}
+
+function cleanIdValue(raw) {
+  if (raw === null || raw === undefined) return "";
+  if (typeof raw === "number") {
+    return Number.isInteger(raw) ? String(raw) : String(raw);
+  }
+  return String(raw).trim();
+}
+
 // ============================================================
-// PDF PARSING (100% client-side con PDF.js)
+// 1. PARSER PDF BANCOLOMBIA (PDF.js)
 // ============================================================
 
 async function extractPageTokens(page) {
@@ -87,20 +280,13 @@ async function extractPageTokens(page) {
   for (const item of textContent.items) {
     const raw = item.str;
     if (!raw || !raw.trim()) continue;
-
-    const x0 = item.transform[4];
-    const yBottom = item.transform[5];
-    const top = viewport.height - yBottom;
-    const trimmed = raw.trim();
-
     tokens.push({
-      text: trimmed,
-      x0,
-      top,
+      text: raw.trim(),
+      x0: item.transform[4],
+      top: viewport.height - item.transform[5],
       width: item.width || 0,
     });
   }
-
   return { tokens, pageHeight: viewport.height };
 }
 
@@ -121,7 +307,7 @@ function groupTokensIntoLines(tokens, yTol = 3.5) {
   return lines;
 }
 
-function detectLayout(page1Lines) {
+function detectPdfLayout(page1Lines) {
   let headerY = null;
   const headerXs = {};
 
@@ -131,36 +317,29 @@ function detectLayout(page1Lines) {
       headerY = line.y;
       for (const tok of line.tokens) {
         const up = tok.text.toUpperCase();
-        if (up.includes("FECHA") && headerXs.FECHA === undefined) {
-          headerXs.FECHA = tok.x0;
-        } else if (up.includes("DESCRIPCI") && headerXs.DESC === undefined) {
-          headerXs.DESC = tok.x0;
-        } else if (up.includes("SUCURSAL") && headerXs.SUC === undefined) {
-          headerXs.SUC = tok.x0;
-        } else if (up.includes("REFERENCIA")) {
+        if (up.includes("FECHA") && headerXs.FECHA === undefined) headerXs.FECHA = tok.x0;
+        else if (up.includes("DESCRIPCI") && headerXs.DESC === undefined) headerXs.DESC = tok.x0;
+        else if (up.includes("SUCURSAL") && headerXs.SUC === undefined) headerXs.SUC = tok.x0;
+        else if (up.includes("REFERENCIA")) {
           if (headerXs.REF1 === undefined) headerXs.REF1 = tok.x0;
           else if (headerXs.REF2 === undefined) headerXs.REF2 = tok.x0;
-        } else if (up.includes("DOCUMENTO") && headerXs.DOC === undefined) {
-          headerXs.DOC = tok.x0;
-        } else if (up.includes("VALOR") && headerXs.VALOR === undefined) {
-          headerXs.VALOR = tok.x0;
-        }
+        } else if (up.includes("DOCUMENTO") && headerXs.DOC === undefined) headerXs.DOC = tok.x0;
+        else if (up.includes("VALOR") && headerXs.VALOR === undefined) headerXs.VALOR = tok.x0;
       }
       break;
     }
   }
 
-  if (headerY === null) {
-    return { minY: 210.0, bounds: DEFAULT_BOUNDS };
-  }
+  if (headerY === null) return { minY: 210.0, bounds: DEFAULT_BOUNDS };
 
   const keys = ["DESC", "SUC", "REF1", "REF2", "DOC", "VALOR"];
-  const allFound = keys.every((k) => headerXs[k] !== undefined);
-  const bounds = allFound ? keys.map((k) => headerXs[k] - 2.0) : DEFAULT_BOUNDS;
+  const bounds = keys.every((k) => headerXs[k] !== undefined)
+    ? keys.map((k) => headerXs[k] - 2.0)
+    : DEFAULT_BOUNDS;
   return { minY: headerY + 6.0, bounds };
 }
 
-function extractMetadata(page1Lines) {
+function extractPdfMetadata(page1Lines) {
   const metadata = {};
   for (const line of page1Lines) {
     const text = line.tokens.map((t) => t.text).join(" ");
@@ -177,9 +356,7 @@ function extractMetadata(page1Lines) {
       metadata["Tipo de cuenta"] = m[2].trim();
       metadata["Fecha y Hora Consulta"] = m[3].trim();
     }
-    m = text.match(
-      /Saldo Efectivo Actual:\s*(\S+)\s+Saldo en Canje Actual:\s*(\S+)\s+Saldo Total Actual:\s*(\S+)/i
-    );
+    m = text.match(/Saldo Efectivo Actual:\s*(\S+)\s+Saldo en Canje Actual:\s*(\S+)\s+Saldo Total Actual:\s*(\S+)/i);
     if (m) {
       metadata["Saldo Efectivo Actual"] = m[1].trim();
       metadata["Saldo en Canje Actual"] = m[2].trim();
@@ -211,12 +388,9 @@ async function parseBancolombiaPdf(file) {
   const buffer = await file.arrayBuffer();
   const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
   const totalPages = pdf.numPages;
+  if (totalPages === 0) throw new Error("El PDF no contiene páginas.");
 
-  if (totalPages === 0) {
-    throw new Error("El PDF no contiene páginas.");
-  }
-
-  const records = [];
+  const rawRecords = [];
   let metadata = {};
   let minYPage1 = 210.0;
   let bounds = DEFAULT_BOUNDS;
@@ -228,8 +402,8 @@ async function parseBancolombiaPdf(file) {
     const allLines = groupTokensIntoLines(tokens, 3.5);
 
     if (pageNum === 1) {
-      metadata = extractMetadata(allLines);
-      const layout = detectLayout(allLines);
+      metadata = extractPdfMetadata(allLines);
+      const layout = detectPdfLayout(allLines);
       minYPage1 = layout.minY;
       bounds = layout.bounds;
     }
@@ -240,15 +414,13 @@ async function parseBancolombiaPdf(file) {
 
       const cols = [[], [], [], [], [], [], []];
       for (const tok of line.tokens) {
-        const ci = colIndex(tok.x0, bounds);
-        cols[ci].push(tok.text);
+        cols[colIndex(tok.x0, bounds)].push(tok.text);
       }
       const colTexts = cols.map((c) => c.join(" ").replace(/\s+/g, " ").trim());
-
       if (!colTexts.some(Boolean)) continue;
 
       if (colTexts[0] && DATE_RE.test(colTexts[0])) {
-        records.push({
+        rawRecords.push({
           fecha: colTexts[0],
           descripcion: colTexts[1],
           sucursal: colTexts[2],
@@ -256,62 +428,238 @@ async function parseBancolombiaPdf(file) {
           ref2: colTexts[4],
           documento: colTexts[5],
           valorStr: colTexts[6],
-          page: pageNum,
         });
-      } else {
-        if (records.length === 0) continue;
-        const prev = records[records.length - 1];
+      } else if (rawRecords.length > 0) {
+        const prev = rawRecords[rawRecords.length - 1];
         const keys = ["fecha", "descripcion", "sucursal", "ref1", "ref2", "documento", "valorStr"];
-        for (let ci = 0; ci < keys.length; ci++) {
-          if (colTexts[ci]) {
-            const k = keys[ci];
-            prev[k] = prev[k] ? `${prev[k]} ${colTexts[ci]}`.trim() : colTexts[ci];
-          }
-        }
+        keys.forEach((k, ci) => {
+          if (colTexts[ci]) prev[k] = prev[k] ? `${prev[k]} ${colTexts[ci]}`.trim() : colTexts[ci];
+        });
       }
     }
   }
 
-  if (records.length === 0) {
-    throw new Error(
-      `No se encontraron movimientos con formato Bancolombia en "${file.name}".`
-    );
+  if (rawRecords.length === 0) {
+    throw new Error(`No se encontraron movimientos con formato Bancolombia en "${file.name}".`);
   }
 
-  for (let i = 0; i < records.length; i++) {
-    const r = records[i];
-    if (!DATE_RE.test(r.fecha)) {
-      throw new Error(`Fila ${i + 1}: fecha inválida "${r.fecha}"`);
-    }
-    if (!NUM_RE.test(r.valorStr)) {
-      throw new Error(`Fila ${i + 1}: valor inválido "${r.valorStr}" (${r.descripcion})`);
-    }
+  const rows = rawRecords.map((r, i) => {
+    if (!DATE_RE.test(r.fecha)) throw new Error(`Fila ${i + 1}: fecha inválida "${r.fecha}"`);
+    if (!NUM_RE.test(r.valorStr)) throw new Error(`Fila ${i + 1}: valor inválido "${r.valorStr}"`);
     const [yyyy, mm, dd] = r.fecha.split("/").map(Number);
-    r.fechaDate = new Date(Date.UTC(yyyy, mm - 1, dd));
-    r.valor = parseFloat(r.valorStr.replace(/,/g, ""));
-  }
+    return {
+      fecha: { date: new Date(Date.UTC(yyyy, mm - 1, dd)), display: r.fecha },
+      descripcion: r.descripcion,
+      sucursal: r.sucursal,
+      ref1: r.ref1,
+      ref2: r.ref2,
+      documento: r.documento,
+      valor: parseFloat(r.valorStr.replace(/,/g, "")),
+    };
+  });
 
-  const baseName = file.name.replace(/\.pdf$/i, "");
   return {
     name: file.name,
-    baseName,
+    baseName: file.name.replace(/\.pdf$/i, ""),
+    mode: "bancolombia",
     metadata,
-    records,
+    rows,
     totalPages,
+    warnings: [],
   };
 }
 
 // ============================================================
-// EXCEL GENERATION (1 sola hoja con ExcelJS)
+// 2. PARSER EXCEL (GanaGana, SuChance, Paga Todo) con SheetJS
 // ============================================================
 
-async function generateAndDownloadExcel({ metadata, records, sheetTitle, filename }) {
+function matchColumnIndex(headerRow, colDef, usedIndices) {
+  const targets = [colDef.label, ...(colDef.aliases || [])].map(normalizeHeader);
+
+  // 1. Coincidencia exacta normalizada
+  for (let i = 0; i < headerRow.length; i++) {
+    if (usedIndices.has(i)) continue;
+    const h = normalizeHeader(headerRow[i]);
+    if (!h) continue;
+    if (targets.includes(h)) return i;
+  }
+
+  // 2. Coincidencia parcial (ej: "terminal volumen ..." contiene "terminal volumen")
+  for (let i = 0; i < headerRow.length; i++) {
+    if (usedIndices.has(i)) continue;
+    const h = normalizeHeader(headerRow[i]);
+    if (!h) continue;
+    for (const t of targets) {
+      if (t.length >= 4 && (h.includes(t) || t.includes(h))) {
+        return i;
+      }
+    }
+  }
+  return -1;
+}
+
+function findHeaderRow(matrix, columns) {
+  let bestRowIdx = -1;
+  let bestScore = 0;
+  let bestMapping = null;
+
+  const limit = Math.min(matrix.length, 25);
+  for (let r = 0; r < limit; r++) {
+    const row = matrix[r] || [];
+    const used = new Set();
+    const mapping = {};
+    let score = 0;
+
+    for (const col of columns) {
+      const idx = matchColumnIndex(row, col, used);
+      if (idx !== -1) {
+        mapping[col.key] = idx;
+        used.add(idx);
+        score++;
+      } else {
+        mapping[col.key] = -1;
+      }
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestRowIdx = r;
+      bestMapping = mapping;
+    }
+  }
+
+  return { headerRowIdx: bestRowIdx, score: bestScore, mapping: bestMapping };
+}
+
+async function parseRecaudoExcel(file, modeId) {
+  const modeCfg = MODES[modeId];
+  showStatus(`Leyendo "${file.name}" (${modeCfg.label})...`);
+
+  const buffer = await file.arrayBuffer();
+  const wb = XLSX.read(buffer, { type: "array", cellDates: true });
+  if (!wb.SheetNames || wb.SheetNames.length === 0) {
+    throw new Error(`El archivo "${file.name}" no contiene hojas.`);
+  }
+
+  // Buscar la hoja que mejor coincida con las columnas esperadas
+  let chosenSheet = null;
+  let chosenMatrix = null;
+  let chosenMatch = { headerRowIdx: -1, score: 0, mapping: null };
+
+  for (const sName of wb.SheetNames) {
+    const ws = wb.Sheets[sName];
+    const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "", raw: true });
+    const match = findHeaderRow(matrix, modeCfg.columns);
+    if (match.score > chosenMatch.score) {
+      chosenMatch = match;
+      chosenSheet = sName;
+      chosenMatrix = matrix;
+    }
+  }
+
+  const minRequired = Math.min(3, modeCfg.columns.length);
+  if (chosenMatch.score < minRequired) {
+    throw new Error(
+      `No se reconocieron las columnas de ${modeCfg.label} en "${file.name}". Verifica que seleccionaste el módulo correcto.`
+    );
+  }
+
+  const missingCols = modeCfg.columns
+    .filter((c) => chosenMatch.mapping[c.key] === -1)
+    .map((c) => c.label);
+
+  const warnings = [];
+  if (missingCols.length > 0) {
+    warnings.push(
+      `En "${file.name}" no se encontraron estas columnas (se dejaron vacías): ${missingCols.join(", ")}.`
+    );
+  }
+
+  // Extraer metadata si existe antes de la fila de encabezado (ej. Fila 1 de GanaGana)
+  const preHeaderLines = [];
+  for (let r = 0; r < chosenMatch.headerRowIdx; r++) {
+    const vals = (chosenMatrix[r] || []).map((v) => String(v ?? "").trim()).filter(Boolean);
+    if (vals.length > 0) preHeaderLines.push(vals.join(" · "));
+  }
+
+  const rows = [];
+  for (let r = chosenMatch.headerRowIdx + 1; r < chosenMatrix.length; r++) {
+    const rawRow = chosenMatrix[r] || [];
+    // Saltar filas completamente vacías
+    const nonEmpty = rawRow.filter((v) => v !== null && v !== undefined && String(v).trim() !== "");
+    if (nonEmpty.length === 0) continue;
+
+    // Saltar filas de totales al final del archivo original
+    const firstNonEmpty = String(nonEmpty[0]).trim().toUpperCase();
+    if (/^(TOTAL|SUBTOTAL|GRAN TOTAL)\b/.test(firstNonEmpty)) continue;
+
+    const record = {};
+    let hasMeaningfulData = false;
+
+    for (const col of modeCfg.columns) {
+      const idx = chosenMatch.mapping[col.key];
+      const rawVal = idx !== -1 ? rawRow[idx] : "";
+
+      if (col.type === "date") {
+        const d = parseExcelDate(rawVal);
+        record[col.key] = d;
+        if (d.display) hasMeaningfulData = true;
+      } else if (col.type === "currency") {
+        const n = parseNumericValue(rawVal);
+        record[col.key] = n;
+        if (rawVal !== "" && rawVal !== null && rawVal !== undefined) hasMeaningfulData = true;
+      } else if (col.type === "id") {
+        const s = cleanIdValue(rawVal);
+        record[col.key] = s;
+        if (s) hasMeaningfulData = true;
+      } else {
+        const s = String(rawVal ?? "").trim();
+        record[col.key] = s;
+        if (s) hasMeaningfulData = true;
+      }
+    }
+
+    if (hasMeaningfulData) {
+      rows.push(record);
+    }
+  }
+
+  if (rows.length === 0) {
+    throw new Error(`No se encontraron filas de datos en "${file.name}".`);
+  }
+
+  return {
+    name: file.name,
+    baseName: file.name.replace(/\.(xlsx|xls|csv)$/i, ""),
+    mode: modeId,
+    metadata: {
+      Fuente: modeCfg.label,
+      HojaOrigen: chosenSheet,
+      InfoEncabezado: preHeaderLines.join(" | "),
+    },
+    rows,
+    totalPages: wb.SheetNames.length,
+    warnings,
+  };
+}
+
+// ============================================================
+// 3. GENERACIÓN DE EXCEL (.xlsx en 1 sola hoja con ExcelJS)
+// ============================================================
+
+async function generateAndDownloadExcel({ modeId, metadata, rows, sheetTitle, filename }) {
+  const modeCfg = MODES[modeId];
+  const cols = modeCfg.columns;
+  const colCount = cols.length;
+  const isBancolombia = modeId === "bancolombia";
+  const headerRowNum = isBancolombia ? 6 : 3;
+
   const wb = new ExcelJS.Workbook();
-  wb.creator = "Convertidor PDF Bancolombia a Excel";
+  wb.creator = "Convertidor Bancolombia & Recaudos a Excel";
   wb.created = new Date();
 
   const ws = wb.addWorksheet(sanitizeSheetName(sheetTitle), {
-    views: [{ state: "frozen", ySplit: 6 }],
+    views: [{ state: "frozen", ySplit: headerRowNum }],
     pageSetup: {
       orientation: "landscape",
       fitToPage: true,
@@ -338,129 +686,137 @@ async function generateAndDownloadExcel({ metadata, records, sheetTitle, filenam
     right: { style: "thin", color: { argb: "FFD0D7DE" } },
   };
 
-  // Row 1: Title banner
-  ws.mergeCells("A1:G1");
-  const empresa = metadata.Empresa || "";
-  const titleCell = ws.getCell("A1");
-  titleCell.value = empresa
-    ? `BANCOLOMBIA - MOVIMIENTOS DE CUENTA (${empresa})`
-    : "BANCOLOMBIA - MOVIMIENTOS DE CUENTA";
-  titleCell.font = { name: "Calibri", size: 13, bold: true, color: { argb: "FFFFFFFF" } };
-  titleCell.fill = navyFill;
-  titleCell.alignment = { horizontal: "left", vertical: "middle", indent: 1 };
-  ws.getRow(1).height = 26;
+  if (isBancolombia) {
+    // Banner + 3 filas de metadatos de Bancolombia
+    ws.mergeCells(1, 1, 1, colCount);
+    const empresa = metadata.Empresa || "";
+    const titleCell = ws.getCell(1, 1);
+    titleCell.value = empresa
+      ? `BANCOLOMBIA - MOVIMIENTOS DE CUENTA (${empresa})`
+      : "BANCOLOMBIA - MOVIMIENTOS DE CUENTA";
+    titleCell.font = { name: "Calibri", size: 13, bold: true, color: { argb: "FFFFFFFF" } };
+    titleCell.fill = navyFill;
+    titleCell.alignment = { horizontal: "left", vertical: "middle", indent: 1 };
+    ws.getRow(1).height = 26;
 
-  // Rows 2-4: Metadata
-  const metaRows = [
-    ["Empresa:", metadata.Empresa || "", "Número de Cuenta:", metadata["Número de Cuenta"] || "", "Fecha y Hora Actual:", metadata["Fecha y Hora Actual"] || ""],
-    ["NIT:", metadata.NIT || "", "Tipo de Cuenta:", metadata["Tipo de cuenta"] || "", "Fecha y Hora Consulta:", metadata["Fecha y Hora Consulta"] || ""],
-    ["Saldo Efectivo Actual:", metadata["Saldo Efectivo Actual"] || "", "Saldo en Canje Actual:", metadata["Saldo en Canje Actual"] || "", "Saldo Total Actual:", metadata["Saldo Total Actual"] || ""],
-  ];
+    const metaRows = [
+      ["Empresa:", metadata.Empresa || "", "Número de Cuenta:", metadata["Número de Cuenta"] || "", "Fecha y Hora Actual:", metadata["Fecha y Hora Actual"] || ""],
+      ["NIT:", metadata.NIT || "", "Tipo de Cuenta:", metadata["Tipo de cuenta"] || "", "Fecha y Hora Consulta:", metadata["Fecha y Hora Consulta"] || ""],
+      ["Saldo Efectivo Actual:", metadata["Saldo Efectivo Actual"] || "", "Saldo en Canje Actual:", metadata["Saldo en Canje Actual"] || "", "Saldo Total Actual:", metadata["Saldo Total Actual"] || ""],
+    ];
 
-  metaRows.forEach((vals, idx) => {
-    const rNum = 2 + idx;
-    const row = ws.getRow(rNum);
-    row.height = 19;
-    vals.forEach((v, ci) => {
-      const cell = row.getCell(ci + 1);
-      cell.value = v;
-      cell.font = {
-        name: "Calibri",
-        size: 10,
-        bold: ci % 2 === 0,
-        color: { argb: ci % 2 === 0 ? "FF1F3864" : "FF000000" },
-      };
-      cell.fill = subFill;
-      cell.alignment = { horizontal: "left", vertical: "middle" };
+    metaRows.forEach((vals, idx) => {
+      const rNum = 2 + idx;
+      const row = ws.getRow(rNum);
+      row.height = 19;
+      vals.forEach((v, ci) => {
+        const cell = row.getCell(ci + 1);
+        cell.value = v;
+        cell.font = {
+          name: "Calibri",
+          size: 10,
+          bold: ci % 2 === 0,
+          color: { argb: ci % 2 === 0 ? "FF1F3864" : "FF000000" },
+        };
+        cell.fill = subFill;
+        cell.alignment = { horizontal: "left", vertical: "middle" };
+      });
+      ws.mergeCells(rNum, 6, rNum, 7);
+      row.getCell(7).fill = subFill;
     });
-    ws.mergeCells(rNum, 6, rNum, 7);
-    row.getCell(7).fill = subFill;
-  });
 
-  // Row 5: spacer
-  ws.getRow(5).height = 8;
+    ws.getRow(5).height = 8;
+  } else {
+    // Banner limpio para GanaGana / SuChance / Paga Todo
+    ws.mergeCells(1, 1, 1, colCount);
+    const titleCell = ws.getCell(1, 1);
+    const extra = metadata.InfoEncabezado ? ` — ${metadata.InfoEncabezado}` : "";
+    titleCell.value = `RECAUDO ${modeCfg.label.toUpperCase()}${extra}`;
+    titleCell.font = { name: "Calibri", size: 12, bold: true, color: { argb: "FFFFFFFF" } };
+    titleCell.fill = navyFill;
+    titleCell.alignment = { horizontal: "left", vertical: "middle", indent: 1 };
+    ws.getRow(1).height = 25;
+    ws.getRow(2).height = 8;
+  }
 
-  // Row 6: Table headers
-  const headers = [
-    "FECHA",
-    "DESCRIPCIÓN",
-    "SUCURSAL/CANAL",
-    "REFERENCIA 1",
-    "REFERENCIA 2",
-    "DOCUMENTO",
-    "VALOR",
-  ];
-  const headerRow = ws.getRow(6);
+  // Fila de encabezados
+  const headerRow = ws.getRow(headerRowNum);
   headerRow.height = 22;
-  headers.forEach((h, idx) => {
+  cols.forEach((col, idx) => {
     const cell = headerRow.getCell(idx + 1);
-    cell.value = h;
+    cell.value = col.label;
     cell.font = { name: "Calibri", size: 10, bold: true, color: { argb: "FFFFFFFF" } };
     cell.fill = navyFill;
-    cell.alignment = { horizontal: idx === 6 ? "right" : "center", vertical: "middle" };
+    cell.alignment = { horizontal: col.type === "currency" ? "right" : "center", vertical: "middle" };
     cell.border = thinBorder;
   });
 
-  // Data rows
-  const startDataRow = 7;
-  const maxLens = [14, 36, 20, 28, 22, 15, 18];
+  // Filas de datos
+  const startDataRow = headerRowNum + 1;
+  const maxLens = cols.map((c) => Math.max(c.width || 16, c.label.length + 4));
 
-  records.forEach((rec, i) => {
+  rows.forEach((rec, i) => {
     const rNum = startDataRow + i;
     const row = ws.getRow(rNum);
     row.height = 18;
     const isEven = i % 2 === 1;
 
-    const vals = [
-      rec.fechaDate,
-      rec.descripcion,
-      rec.sucursal,
-      rec.ref1,
-      rec.ref2,
-      rec.documento,
-      rec.valor,
-    ];
-
-    vals.forEach((val, ci) => {
+    cols.forEach((col, ci) => {
       const cell = row.getCell(ci + 1);
-      cell.value = val;
+      const val = rec[col.key];
       cell.font = { name: "Calibri", size: 10, color: { argb: "FF000000" } };
       cell.border = thinBorder;
       if (isEven) cell.fill = zebraFill;
 
-      if (ci === 0) {
-        cell.numFmt = "yyyy/mm/dd";
+      if (col.type === "date") {
+        if (val && val.date) {
+          cell.value = val.date;
+          cell.numFmt = "yyyy/mm/dd";
+        } else {
+          cell.value = val ? val.display : "";
+        }
         cell.alignment = { horizontal: "center", vertical: "middle" };
-      } else if (ci === 3 || ci === 4 || ci === 5) {
-        cell.numFmt = "@";
-        cell.alignment = { horizontal: "left", vertical: "middle" };
-      } else if (ci === 6) {
+      } else if (col.type === "currency") {
+        cell.value = typeof val === "number" ? val : 0;
         cell.numFmt = "#,##0.00";
         cell.alignment = { horizontal: "right", vertical: "middle" };
+      } else if (col.type === "id") {
+        cell.value = val ?? "";
+        cell.numFmt = "@";
+        cell.alignment = { horizontal: "left", vertical: "middle" };
       } else {
+        cell.value = val ?? "";
         cell.alignment = { horizontal: "left", vertical: "middle" };
       }
 
-      if (val !== null && val !== undefined && ci !== 0) {
-        const len = String(val).length + 3;
-        if (len > maxLens[ci]) maxLens[ci] = Math.min(len, 50);
+      if (col.type !== "date") {
+        const strLen = String(cell.value ?? "").length + 3;
+        if (strLen > maxLens[ci]) maxLens[ci] = Math.min(strLen, 48);
       }
     });
   });
 
-  const endDataRow = startDataRow + records.length - 1;
+  const endDataRow = startDataRow + rows.length - 1;
 
-  // Total row
+  // Fila de TOTAL
   const totalRowNum = endDataRow + 1;
   const totalRow = ws.getRow(totalRowNum);
   totalRow.height = 22;
   totalRow.getCell(1).value = "TOTAL";
-  totalRow.getCell(2).value = `${records.length} movimientos`;
-  totalRow.getCell(7).value = { formula: `SUM(G${startDataRow}:G${endDataRow})` };
-  totalRow.getCell(7).numFmt = "#,##0.00";
-  totalRow.getCell(7).alignment = { horizontal: "right", vertical: "middle" };
+  if (colCount >= 2) {
+    totalRow.getCell(2).value = `${rows.length} registros`;
+  }
 
-  for (let c = 1; c <= 7; c++) {
+  const currencyColIdx = cols.findIndex((c) => c.type === "currency");
+  if (currencyColIdx !== -1) {
+    const colLetter = ws.getColumn(currencyColIdx + 1).letter;
+    const totCell = totalRow.getCell(currencyColIdx + 1);
+    totCell.value = { formula: `SUM(${colLetter}${startDataRow}:${colLetter}${endDataRow})` };
+    totCell.numFmt = "#,##0.00";
+    totCell.alignment = { horizontal: "right", vertical: "middle" };
+  }
+
+  for (let c = 1; c <= colCount; c++) {
     const cell = totalRow.getCell(c);
     cell.font = { name: "Calibri", size: 10, bold: true, color: { argb: "FF1F3864" } };
     cell.fill = totalFill;
@@ -469,11 +825,11 @@ async function generateAndDownloadExcel({ metadata, records, sheetTitle, filenam
 
   // AutoFilter
   ws.autoFilter = {
-    from: { row: 6, column: 1 },
-    to: { row: endDataRow, column: 7 },
+    from: { row: headerRowNum, column: 1 },
+    to: { row: endDataRow, column: colCount },
   };
 
-  // Column widths
+  // Ancho de columnas
   maxLens.forEach((w, idx) => {
     ws.getColumn(idx + 1).width = w;
   });
@@ -493,8 +849,37 @@ async function generateAndDownloadExcel({ metadata, records, sheetTitle, filenam
 }
 
 // ============================================================
-// UI RENDERING & EVENTS
+// 4. INTERFAZ Y EVENTOS
 // ============================================================
+
+function applyModeUI(modeId) {
+  state.mode = modeId;
+  const cfg = MODES[modeId];
+
+  modeTabs.forEach((btn) => {
+    const active = btn.dataset.mode === modeId;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", String(active));
+  });
+
+  modeTitle.textContent = cfg.title;
+  modeDesc.textContent = cfg.desc;
+  dropTitle.textContent = cfg.dropTitle;
+  dropSubtitle.textContent = cfg.dropSubtitle;
+  selectBtn.textContent = cfg.btnText;
+  fileInput.setAttribute("accept", cfg.accept);
+
+  if (cfg.kind === "excel") {
+    modeColsWrap.innerHTML = cfg.columns
+      .map((c) => `<span class="col-chip">${escapeHtml(c.label)}</span>`)
+      .join("");
+    modeColsWrap.classList.remove("hidden");
+  } else {
+    modeColsWrap.classList.add("hidden");
+  }
+
+  resetAll();
+}
 
 function renderTabs() {
   if (state.files.length <= 1) {
@@ -512,7 +897,7 @@ function renderTabs() {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "file-tab" + (idx === state.activeIndex ? " active" : "");
-    btn.textContent = `${f.baseName} (${f.records.length})`;
+    btn.textContent = `${f.baseName} (${f.rows.length})`;
     btn.addEventListener("click", () => {
       state.activeIndex = idx;
       searchInput.value = "";
@@ -523,39 +908,89 @@ function renderTabs() {
   });
 }
 
-function renderTable(records, query = "") {
-  const q = query.trim().toLowerCase();
-  const filtered = q
-    ? records.filter(
-        (r) =>
-          r.fecha.toLowerCase().includes(q) ||
-          r.descripcion.toLowerCase().includes(q) ||
-          r.sucursal.toLowerCase().includes(q) ||
-          r.ref1.toLowerCase().includes(q) ||
-          r.ref2.toLowerCase().includes(q) ||
-          r.documento.toLowerCase().includes(q) ||
-          r.valorStr.toLowerCase().includes(q)
-      )
-    : records;
+function renderKpis(current) {
+  const cols = MODES[current.mode].columns;
+  const currencyCol = cols.find((c) => c.type === "currency");
 
-  filteredBadge.textContent = `${filtered.length} de ${records.length} registros`;
+  if (current.mode === "bancolombia") {
+    let credits = 0, debits = 0;
+    for (const r of current.rows) {
+      if (r.valor >= 0) credits += r.valor;
+      else debits += r.valor;
+    }
+    const net = credits + debits;
+    kpiGrid.innerHTML = `
+      <div class="kpi"><span class="kpi-label">Páginas leídas</span><strong id="kpiPages" class="kpi-value">${current.totalPages}</strong></div>
+      <div class="kpi"><span class="kpi-label">Movimientos</span><strong id="kpiCount" class="kpi-value">${current.rows.length.toLocaleString("en-US")}</strong></div>
+      <div class="kpi"><span class="kpi-label">Créditos</span><strong id="kpiCredits" class="kpi-value positive">${formatCurrency(credits)}</strong></div>
+      <div class="kpi"><span class="kpi-label">Débitos</span><strong id="kpiDebits" class="kpi-value negative">${formatCurrency(debits)}</strong></div>
+      <div class="kpi"><span class="kpi-label">Neto</span><strong id="kpiNet" class="kpi-value ${net >= 0 ? "positive" : "negative"}">${formatCurrency(net)}</strong></div>
+    `;
+  } else {
+    let total = 0;
+    if (currencyCol) {
+      for (const r of current.rows) total += Number(r[currencyCol.key] || 0);
+    }
+    kpiGrid.innerHTML = `
+      <div class="kpi"><span class="kpi-label">Recaudador</span><strong class="kpi-value">${escapeHtml(MODES[current.mode].label)}</strong></div>
+      <div class="kpi"><span class="kpi-label">Columnas finales</span><strong class="kpi-value">${cols.length}</strong></div>
+      <div class="kpi"><span class="kpi-label">Registros</span><strong id="kpiCount" class="kpi-value">${current.rows.length.toLocaleString("en-US")}</strong></div>
+      <div class="kpi"><span class="kpi-label">Total Recaudado</span><strong id="kpiTotal" class="kpi-value positive">${formatCurrency(total)}</strong></div>
+    `;
+  }
+}
+
+function renderTable(current, query = "") {
+  const cols = MODES[current.mode].columns;
+  const q = query.trim().toLowerCase();
+
+  // Header
+  previewHead.innerHTML = `
+    <tr>
+      <th>#</th>
+      ${cols
+        .map((c) => `<th class="${c.type === "currency" ? "num" : ""}">${escapeHtml(c.label)}</th>`)
+        .join("")}
+    </tr>
+  `;
+
+  const filtered = q
+    ? current.rows.filter((r) =>
+        cols.some((c) => {
+          const val = r[c.key];
+          const text =
+            c.type === "date"
+              ? val?.display || ""
+              : c.type === "currency"
+              ? String(val ?? "")
+              : String(val ?? "");
+          return text.toLowerCase().includes(q);
+        })
+      )
+    : current.rows;
+
+  filteredBadge.textContent = `${filtered.length} de ${current.rows.length} registros`;
 
   const slice = filtered.slice(0, MAX_PREVIEW_ROWS);
   const frag = document.createDocumentFragment();
 
   slice.forEach((r, idx) => {
     const tr = document.createElement("tr");
-    const valClass = r.valor >= 0 ? "num positive" : "num negative";
-    tr.innerHTML = `
-      <td>${idx + 1}</td>
-      <td>${escapeHtml(r.fecha)}</td>
-      <td>${escapeHtml(r.descripcion)}</td>
-      <td>${escapeHtml(r.sucursal)}</td>
-      <td>${escapeHtml(r.ref1)}</td>
-      <td>${escapeHtml(r.ref2)}</td>
-      <td>${escapeHtml(r.documento)}</td>
-      <td class="${valClass}">${escapeHtml(r.valorStr)}</td>
-    `;
+    const cellsHtml = cols
+      .map((c) => {
+        const val = r[c.key];
+        if (c.type === "date") {
+          return `<td>${escapeHtml(val?.display || "")}</td>`;
+        }
+        if (c.type === "currency") {
+          const n = Number(val || 0);
+          const cls = n >= 0 ? "num positive" : "num negative";
+          return `<td class="${cls}">${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>`;
+        }
+        return `<td>${escapeHtml(val ?? "")}</td>`;
+      })
+      .join("");
+    tr.innerHTML = `<td>${idx + 1}</td>${cellsHtml}`;
     frag.appendChild(tr);
   });
 
@@ -563,18 +998,10 @@ function renderTable(records, query = "") {
   previewBody.appendChild(frag);
 
   if (filtered.length > MAX_PREVIEW_ROWS) {
-    previewFooter.textContent = `Mostrando los primeros ${MAX_PREVIEW_ROWS} de ${filtered.length} movimientos en la vista previa. El archivo Excel descargado incluye el 100% (${records.length} movimientos).`;
+    previewFooter.textContent = `Mostrando los primeros ${MAX_PREVIEW_ROWS} de ${filtered.length} registros en la vista previa. El archivo Excel descargado incluye el 100% (${current.rows.length} registros).`;
   } else {
-    previewFooter.textContent = `Mostrando ${filtered.length} movimientos.`;
+    previewFooter.textContent = `Mostrando ${filtered.length} registros.`;
   }
-}
-
-function escapeHtml(str) {
-  return String(str)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 }
 
 function renderActiveFile() {
@@ -582,50 +1009,59 @@ function renderActiveFile() {
   if (!current) return;
 
   activeFileName.textContent = current.name;
-  const m = current.metadata;
-  const parts = [];
-  if (m.Empresa) parts.push(m.Empresa);
-  if (m["Número de Cuenta"]) parts.push(`Cuenta ${m["Tipo de cuenta"] || ""} ${m["Número de Cuenta"]}`.trim());
-  if (m.NIT) parts.push(`NIT ${m.NIT}`);
-  activeMetaLine.textContent = parts.join(" · ") || "Extracto Bancolombia";
+  const m = current.metadata || {};
 
-  let credits = 0;
-  let debits = 0;
-  for (const r of current.records) {
-    if (r.valor >= 0) credits += r.valor;
-    else debits += r.valor;
+  if (current.mode === "bancolombia") {
+    const parts = [];
+    if (m.Empresa) parts.push(m.Empresa);
+    if (m["Número de Cuenta"]) parts.push(`Cuenta ${m["Tipo de cuenta"] || ""} ${m["Número de Cuenta"]}`.trim());
+    if (m.NIT) parts.push(`NIT ${m.NIT}`);
+    activeMetaLine.textContent = parts.join(" · ") || "Extracto Bancolombia";
+  } else {
+    const parts = [`Módulo ${MODES[current.mode].label}`];
+    if (m.HojaOrigen) parts.push(`Hoja origen: ${m.HojaOrigen}`);
+    if (m.InfoEncabezado) parts.push(m.InfoEncabezado);
+    activeMetaLine.textContent = parts.join(" · ");
   }
-  const net = credits + debits;
 
-  kpiPages.textContent = current.totalPages;
-  kpiCount.textContent = current.records.length.toLocaleString("en-US");
-  kpiCredits.textContent = formatCurrency(credits);
-  kpiDebits.textContent = formatCurrency(debits);
-  kpiNet.textContent = formatCurrency(net);
-  kpiNet.className = "kpi-value " + (net >= 0 ? "positive" : "negative");
-
-  renderTable(current.records, searchInput.value);
+  renderKpis(current);
+  renderTable(current, searchInput.value);
   resultsSection.classList.remove("hidden");
 }
 
 async function handleFiles(fileList) {
   hideError();
-  const pdfFiles = Array.from(fileList).filter(
-    (f) => f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf")
-  );
-  if (pdfFiles.length === 0) {
-    showError("Por favor selecciona al menos un archivo PDF válido.");
+  hideWarning();
+  const modeCfg = MODES[state.mode];
+  const all = Array.from(fileList);
+
+  const validFiles =
+    modeCfg.kind === "pdf"
+      ? all.filter((f) => f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf"))
+      : all.filter((f) => /\.(xlsx|xls|csv)$/i.test(f.name));
+
+  if (validFiles.length === 0) {
+    showError(
+      modeCfg.kind === "pdf"
+        ? "Por favor selecciona al menos un archivo PDF válido."
+        : `Por favor selecciona al menos un archivo Excel (.xlsx, .xls o .csv) de ${modeCfg.label}.`
+    );
     return;
   }
 
   const parsed = [];
   const errors = [];
+  const warnings = [];
 
   try {
-    for (const file of pdfFiles) {
+    for (const file of validFiles) {
       try {
-        const res = await parseBancolombiaPdf(file);
+        const res =
+          modeCfg.kind === "pdf"
+            ? await parseBancolombiaPdf(file)
+            : await parseRecaudoExcel(file, state.mode);
         parsed.push(res);
+        if (res.warnings && res.warnings.length > 0) warnings.push(...res.warnings);
       } catch (err) {
         errors.push(`${file.name}: ${err.message}`);
       }
@@ -634,9 +1070,8 @@ async function handleFiles(fileList) {
     hideStatus();
   }
 
-  if (errors.length > 0) {
-    showError(errors.join(" | "));
-  }
+  if (warnings.length > 0) showWarning(warnings.join(" "));
+  if (errors.length > 0) showError(errors.join(" | "));
 
   if (parsed.length > 0) {
     state.files = parsed;
@@ -647,7 +1082,21 @@ async function handleFiles(fileList) {
   }
 }
 
+function resetAll() {
+  state.files = [];
+  state.activeIndex = 0;
+  searchInput.value = "";
+  resultsSection.classList.add("hidden");
+  hideError();
+  hideWarning();
+  hideStatus();
+}
+
 // Event listeners
+modeTabs.forEach((btn) => {
+  btn.addEventListener("click", () => applyModeUI(btn.dataset.mode));
+});
+
 selectBtn.addEventListener("click", (e) => {
   e.stopPropagation();
   fileInput.click();
@@ -673,9 +1122,7 @@ dropZone.addEventListener("dragover", (e) => {
   dropZone.classList.add("dragover");
 });
 
-dropZone.addEventListener("dragleave", () => {
-  dropZone.classList.remove("dragover");
-});
+dropZone.addEventListener("dragleave", () => dropZone.classList.remove("dragover"));
 
 dropZone.addEventListener("drop", (e) => {
   e.preventDefault();
@@ -687,19 +1134,22 @@ dropZone.addEventListener("drop", (e) => {
 
 searchInput.addEventListener("input", () => {
   const current = state.files[state.activeIndex];
-  if (current) renderTable(current.records, searchInput.value);
+  if (current) renderTable(current, searchInput.value);
 });
 
 downloadBtn.addEventListener("click", async () => {
   const current = state.files[state.activeIndex];
   if (!current) return;
-  showStatus(`Generando ${current.baseName}.xlsx...`);
+  const suffix = current.mode === "bancolombia" ? "" : "_Depurado";
+  const outName = `${current.baseName}${suffix}.xlsx`;
+  showStatus(`Generando ${outName}...`);
   try {
     await generateAndDownloadExcel({
+      modeId: current.mode,
       metadata: current.metadata,
-      records: current.records,
+      rows: current.rows,
       sheetTitle: current.baseName,
-      filename: `${current.baseName}.xlsx`,
+      filename: outName,
     });
   } catch (err) {
     showError(`Error al generar Excel: ${err.message}`);
@@ -710,15 +1160,17 @@ downloadBtn.addEventListener("click", async () => {
 
 downloadMergedBtn.addEventListener("click", async () => {
   if (state.files.length === 0) return;
-  showStatus("Generando Excel consolidado...");
+  const modeId = state.files[0].mode;
+  const outName = MODES[modeId].mergedFilename;
+  showStatus(`Generando ${outName}...`);
   try {
-    const allRecords = state.files.flatMap((f) => f.records);
-    const firstMeta = state.files[0].metadata;
+    const allRows = state.files.flatMap((f) => f.rows);
     await generateAndDownloadExcel({
-      metadata: firstMeta,
-      records: allRecords,
+      modeId,
+      metadata: state.files[0].metadata,
+      rows: allRows,
       sheetTitle: "Consolidado",
-      filename: "Bancolombia_Consolidado.xlsx",
+      filename: outName,
     });
   } catch (err) {
     showError(`Error al generar Excel consolidado: ${err.message}`);
@@ -727,14 +1179,8 @@ downloadMergedBtn.addEventListener("click", async () => {
   }
 });
 
-function resetAll() {
-  state.files = [];
-  state.activeIndex = 0;
-  searchInput.value = "";
-  resultsSection.classList.add("hidden");
-  hideError();
-  hideStatus();
-}
-
 resetBtn.addEventListener("click", resetAll);
 clearBtn.addEventListener("click", resetAll);
+
+// Inicializar
+applyModeUI("bancolombia");

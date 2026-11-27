@@ -3,10 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Convertidor PDF Bancolombia a Excel (1 Hoja)</title>
+  <title>Convertidor Bancolombia &amp; Recaudos a Excel (1 Hoja)</title>
   <link rel="stylesheet" href="styles.css" />
-  <!-- PDF.js para leer coordenadas exactas de texto en el navegador -->
+  <!-- PDF.js para leer PDFs de Bancolombia -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <!-- SheetJS para leer .xlsx, .xls y .csv de GanaGana, SuChance y Paga Todo -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <!-- ExcelJS para generar archivos .xlsx con estilos, fórmulas y filtros -->
   <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 </head>
@@ -14,10 +16,10 @@
   <header class="topbar">
     <div class="container topbar-inner">
       <div class="brand">
-        <div class="brand-badge" aria-hidden="true">BC</div>
+        <div class="brand-badge" aria-hidden="true">JR</div>
         <div>
-          <h1>PDF Bancolombia a Excel</h1>
-          <p>Convierte extractos y movimientos de varias páginas en una sola hoja .xlsx</p>
+          <h1>Convertidor Bancolombia &amp; Recaudos a Excel</h1>
+          <p>Extractos PDF Bancolombia y depuración de columnas para GanaGana, SuChance y Paga Todo</p>
         </div>
       </div>
       <div class="privacy-pill" title="Todo el procesamiento ocurre localmente en tu navegador">
@@ -28,9 +30,35 @@
   </header>
 
   <main class="container">
+    <!-- Selector de módulo -->
+    <nav class="mode-tabs" role="tablist" aria-label="Tipo de archivo a convertir">
+      <button type="button" class="mode-tab active" data-mode="bancolombia" role="tab" aria-selected="true">
+        <span class="mode-tag">PDF</span>
+        Bancolombia
+      </button>
+      <button type="button" class="mode-tab" data-mode="ganagana" role="tab" aria-selected="false">
+        <span class="mode-tag tag-excel">XLSX</span>
+        GanaGana
+      </button>
+      <button type="button" class="mode-tab" data-mode="suchance" role="tab" aria-selected="false">
+        <span class="mode-tag tag-excel">XLSX</span>
+        SuChance
+      </button>
+      <button type="button" class="mode-tab" data-mode="pagatodo" role="tab" aria-selected="false">
+        <span class="mode-tag tag-excel">XLSX</span>
+        Paga Todo
+      </button>
+    </nav>
+
     <!-- Zona de carga -->
     <section class="card upload-card">
-      <div id="dropZone" class="drop-zone" tabindex="0" role="button" aria-label="Seleccionar o arrastrar archivos PDF">
+      <div id="modeInfo" class="mode-info">
+        <strong id="modeTitle">PDF Bancolombia → Excel (1 sola hoja)</strong>
+        <p id="modeDesc" class="muted">Extrae todas las páginas del extracto/movimientos de Bancolombia en una sola hoja con totales y filtros.</p>
+        <div id="modeColsWrap" class="cols-chips hidden"></div>
+      </div>
+
+      <div id="dropZone" class="drop-zone" tabindex="0" role="button" aria-label="Seleccionar o arrastrar archivos">
         <input id="fileInput" type="file" accept=".pdf,application/pdf" multiple hidden />
         <div class="drop-icon" aria-hidden="true">
           <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -40,9 +68,9 @@
             <polyline points="9 15 12 12 15 15"></polyline>
           </svg>
         </div>
-        <h2>Arrastra aquí tus PDF de Bancolombia</h2>
-        <p class="muted">o haz clic para seleccionar uno o varios archivos desde tu computador</p>
-        <button id="selectBtn" type="button" class="btn btn-primary">Seleccionar PDF</button>
+        <h2 id="dropTitle">Arrastra aquí tus PDF de Bancolombia</h2>
+        <p id="dropSubtitle" class="muted">o haz clic para seleccionar uno o varios archivos desde tu computador</p>
+        <button id="selectBtn" type="button" class="btn btn-primary">Seleccionar archivo</button>
       </div>
 
       <div id="statusBar" class="status-bar hidden" role="status" aria-live="polite">
@@ -50,12 +78,13 @@
         <span id="statusText">Procesando...</span>
       </div>
 
+      <div id="warnBox" class="warn-box hidden" role="status"></div>
       <div id="errorBox" class="error-box hidden" role="alert"></div>
     </section>
 
     <!-- Resultados -->
     <section id="resultsSection" class="hidden">
-      <!-- Barra de acciones cuando hay múltiples PDFs -->
+      <!-- Barra de acciones cuando hay múltiples archivos -->
       <div id="multiFileBar" class="card multi-bar hidden">
         <div>
           <strong id="multiCountText">0 archivos procesados</strong>
@@ -81,57 +110,25 @@
             <button id="downloadBtn" type="button" class="btn btn-primary">
               Descargar Excel (.xlsx)
             </button>
-            <button id="resetBtn" type="button" class="btn btn-ghost">Nuevo PDF</button>
+            <button id="resetBtn" type="button" class="btn btn-ghost">Nuevo archivo</button>
           </div>
         </div>
 
-        <div class="kpi-grid">
-          <div class="kpi">
-            <span class="kpi-label">Páginas leídas</span>
-            <strong id="kpiPages" class="kpi-value">0</strong>
-          </div>
-          <div class="kpi">
-            <span class="kpi-label">Movimientos</span>
-            <strong id="kpiCount" class="kpi-value">0</strong>
-          </div>
-          <div class="kpi">
-            <span class="kpi-label">Créditos</span>
-            <strong id="kpiCredits" class="kpi-value positive">$0.00</strong>
-          </div>
-          <div class="kpi">
-            <span class="kpi-label">Débitos</span>
-            <strong id="kpiDebits" class="kpi-value negative">$0.00</strong>
-          </div>
-          <div class="kpi">
-            <span class="kpi-label">Neto</span>
-            <strong id="kpiNet" class="kpi-value">$0.00</strong>
-          </div>
-        </div>
+        <div id="kpiGrid" class="kpi-grid"></div>
       </div>
 
       <!-- Vista previa de la tabla -->
       <div class="card table-card">
         <div class="table-toolbar">
-          <h3>Vista previa de movimientos</h3>
+          <h3>Vista previa de registros</h3>
           <div class="search-wrap">
-            <input id="searchInput" type="search" placeholder="Filtrar por descripción, referencia, sucursal o valor..." />
+            <input id="searchInput" type="search" placeholder="Filtrar registros..." />
             <span id="filteredBadge" class="badge">0 registros</span>
           </div>
         </div>
         <div class="table-scroll">
           <table>
-            <thead>
-              <tr>
-                <th>#</th>
-                <th>FECHA</th>
-                <th>DESCRIPCIÓN</th>
-                <th>SUCURSAL/CANAL</th>
-                <th>REFERENCIA 1</th>
-                <th>REFERENCIA 2</th>
-                <th>DOCUMENTO</th>
-                <th class="num">VALOR</th>
-              </tr>
-            </thead>
+            <thead id="previewHead"></thead>
             <tbody id="previewBody"></tbody>
           </table>
         </div>
@@ -141,7 +138,7 @@
   </main>
 
   <footer class="footer container">
-    <p>Tus archivos PDF se procesan únicamente en tu navegador; ningún dato bancario se envía a servidores externos.</p>
+    <p>Tus archivos se procesan únicamente en tu navegador; ningún dato financiero se envía a servidores externos.</p>
   </footer>
 
   <script src="app.js"></script>
