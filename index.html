@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Convertidor PDF Bancolombia a Excel (1 Hoja)</title>
+  <link rel="stylesheet" href="styles.css" />
+  <!-- PDF.js para leer coordenadas exactas de texto en el navegador -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <!-- ExcelJS para generar archivos .xlsx con estilos, fórmulas y filtros -->
+  <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <div class="brand-badge" aria-hidden="true">BC</div>
+        <div>
+          <h1>PDF Bancolombia a Excel</h1>
+          <p>Convierte extractos y movimientos de varias páginas en una sola hoja .xlsx</p>
+        </div>
+      </div>
+      <div class="privacy-pill" title="Todo el procesamiento ocurre localmente en tu navegador">
+        <span class="dot"></span>
+        100% privado · Procesamiento local
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Zona de carga -->
+    <section class="card upload-card">
+      <div id="dropZone" class="drop-zone" tabindex="0" role="button" aria-label="Seleccionar o arrastrar archivos PDF">
+        <input id="fileInput" type="file" accept=".pdf,application/pdf" multiple hidden />
+        <div class="drop-icon" aria-hidden="true">
+          <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <line x1="12" y1="18" x2="12" y2="12"></line>
+            <polyline points="9 15 12 12 15 15"></polyline>
+          </svg>
+        </div>
+        <h2>Arrastra aquí tus PDF de Bancolombia</h2>
+        <p class="muted">o haz clic para seleccionar uno o varios archivos desde tu computador</p>
+        <button id="selectBtn" type="button" class="btn btn-primary">Seleccionar PDF</button>
+      </div>
+
+      <div id="statusBar" class="status-bar hidden" role="status" aria-live="polite">
+        <div class="spinner" id="spinner"></div>
+        <span id="statusText">Procesando...</span>
+      </div>
+
+      <div id="errorBox" class="error-box hidden" role="alert"></div>
+    </section>
+
+    <!-- Resultados -->
+    <section id="resultsSection" class="hidden">
+      <!-- Barra de acciones cuando hay múltiples PDFs -->
+      <div id="multiFileBar" class="card multi-bar hidden">
+        <div>
+          <strong id="multiCountText">0 archivos procesados</strong>
+          <span class="muted"> — Puedes descargar cada uno o unirlos todos en un solo Excel de 1 hoja.</span>
+        </div>
+        <div class="actions-row">
+          <button id="downloadMergedBtn" type="button" class="btn btn-accent">Descargar todo consolidado (.xlsx)</button>
+          <button id="clearBtn" type="button" class="btn btn-ghost">Limpiar</button>
+        </div>
+      </div>
+
+      <!-- Pestañas de archivos cuando hay más de 1 -->
+      <div id="fileTabs" class="file-tabs hidden"></div>
+
+      <!-- Encabezado del archivo activo -->
+      <div class="card summary-card">
+        <div class="summary-header">
+          <div>
+            <h2 id="activeFileName">—</h2>
+            <p id="activeMetaLine" class="muted">—</p>
+          </div>
+          <div class="actions-row">
+            <button id="downloadBtn" type="button" class="btn btn-primary">
+              Descargar Excel (.xlsx)
+            </button>
+            <button id="resetBtn" type="button" class="btn btn-ghost">Nuevo PDF</button>
+          </div>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi">
+            <span class="kpi-label">Páginas leídas</span>
+            <strong id="kpiPages" class="kpi-value">0</strong>
+          </div>
+          <div class="kpi">
+            <span class="kpi-label">Movimientos</span>
+            <strong id="kpiCount" class="kpi-value">0</strong>
+          </div>
+          <div class="kpi">
+            <span class="kpi-label">Créditos</span>
+            <strong id="kpiCredits" class="kpi-value positive">$0.00</strong>
+          </div>
+          <div class="kpi">
+            <span class="kpi-label">Débitos</span>
+            <strong id="kpiDebits" class="kpi-value negative">$0.00</strong>
+          </div>
+          <div class="kpi">
+            <span class="kpi-label">Neto</span>
+            <strong id="kpiNet" class="kpi-value">$0.00</strong>
+          </div>
+        </div>
+      </div>
+
+      <!-- Vista previa de la tabla -->
+      <div class="card table-card">
+        <div class="table-toolbar">
+          <h3>Vista previa de movimientos</h3>
+          <div class="search-wrap">
+            <input id="searchInput" type="search" placeholder="Filtrar por descripción, referencia, sucursal o valor..." />
+            <span id="filteredBadge" class="badge">0 registros</span>
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>FECHA</th>
+                <th>DESCRIPCIÓN</th>
+                <th>SUCURSAL/CANAL</th>
+                <th>REFERENCIA 1</th>
+                <th>REFERENCIA 2</th>
+                <th>DOCUMENTO</th>
+                <th class="num">VALOR</th>
+              </tr>
+            </thead>
+            <tbody id="previewBody"></tbody>
+          </table>
+        </div>
+        <div id="previewFooter" class="preview-footer muted"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer container">
+    <p>Tus archivos PDF se procesan únicamente en tu navegador; ningún dato bancario se envía a servidores externos.</p>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
