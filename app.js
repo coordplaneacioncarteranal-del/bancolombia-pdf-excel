@@ -80,24 +80,25 @@ const MODES = {
     id: "pagatodo",
     kind: "excel",
     label: "Paga Todo",
-    title: "Excel Paga Todo → Columnas depuradas (1 sola hoja)",
-    desc: "Deja únicamente las 10 columnas requeridas de Paga Todo, limpias, formateadas y con fila de TOTAL.",
+    title: "Excel Paga Todo (SIVEM) → Columnas depuradas (1 sola hoja)",
+    desc: "Toma únicamente el bloque SIVEM (omite Contabilidad y resúmenes) y deja las 10 columnas requeridas con fila de TOTAL.",
     accept: ".xlsx,.xls,.csv",
     dropTitle: "Arrastra aquí tus archivos Excel de Paga Todo",
     dropSubtitle: "Formatos admitidos: .xlsx, .xls, .csv (uno o varios archivos)",
     btnText: "Seleccionar Excel Paga Todo",
     mergedFilename: "PagaTodo_Consolidado.xlsx",
+    stopOnSectionEnd: true,
     columns: [
       { key: "fecha", label: "Fecha", aliases: ["fecha", "fecha transaccion", "fecha pago"], type: "date", width: 15 },
-      { key: "tipoUsuario", label: "Tipo de Usuario", aliases: ["tipo de usuario", "tipo usuario", "tipo_usuario"], type: "text", width: 18 },
-      { key: "usuario", label: "Usuario", aliases: ["usuario", "user"], type: "text", width: 18 },
-      { key: "terminal", label: "Terminal (Volumen)", aliases: ["terminal volumen", "terminal (volumen", "terminal (volumen)", "terminal"], type: "text", width: 22 },
-      { key: "cedula", label: "cedula", aliases: ["cedula", "cc", "documento", "identificacion"], type: "id", width: 16 },
-      { key: "nombre", label: "NOMBRE", aliases: ["nombre", "nombre cliente", "cliente"], type: "text", width: 28 },
-      { key: "telefono", label: "TELEFONO", aliases: ["telefono", "celular", "tel"], type: "id", width: 16 },
+      { key: "tipoUsuario", label: "Tipo de Usuario", aliases: ["tipo de usuario", "tipo usuario", "tipo_usuario"], type: "text", width: 20 },
+      { key: "usuario", label: "Usuario", aliases: ["usuario", "user"], type: "id", width: 16 },
+      { key: "terminal", label: "Terminal (Volumen)", aliases: ["terminal volumen mac o imei", "terminal volumen", "terminal (volumen", "terminal (volumen)", "terminal"], type: "id", width: 20 },
+      { key: "cedula", label: "cedula", aliases: ["referencia 1", "cedula", "cc", "documento"], type: "id", width: 16 },
+      { key: "nombre", label: "NOMBRE", aliases: ["referencia 2", "nombre", "nombre cliente", "cliente"], type: "text", width: 30 },
+      { key: "telefono", label: "TELEFONO", aliases: ["referencia 3", "telefono", "celular", "tel"], type: "id", width: 16 },
       { key: "idTransaccion", label: "Id Transaccion", aliases: ["id transaccion", "id_transaccion", "id trans"], type: "id", width: 18 },
       { key: "valor", label: "Valor", aliases: ["valor", "valor recaudo", "valor recaudado", "monto"], type: "currency", width: 18 },
-      { key: "numTransaccion", label: "Numero Transaccion", aliases: ["numero transaccion", "nro transaccion", "no transaccion", "num transaccion"], type: "id", width: 20 },
+      { key: "numTransaccion", label: "Numero Transaccion", aliases: ["numero transaccion", "nro transaccion", "no transaccion", "num transaccion"], type: "id", width: 24 },
     ],
   },
 };
@@ -163,7 +164,7 @@ function normalizeHeader(str) {
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
-    .replace(/[()_.\-:/]+/g, " ")
+    .replace(/[(),_.\-:/]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -506,7 +507,7 @@ function findHeaderRow(matrix, columns) {
   let bestScore = 0;
   let bestMapping = null;
 
-  const limit = Math.min(matrix.length, 25);
+  const limit = Math.min(matrix.length, 100);
   for (let r = 0; r < limit; r++) {
     const row = matrix[r] || [];
     const used = new Set();
@@ -592,9 +593,18 @@ async function parseRecaudoExcel(file, modeId) {
     const nonEmpty = rawRow.filter((v) => v !== null && v !== undefined && String(v).trim() !== "");
     if (nonEmpty.length === 0) continue;
 
-    // Saltar filas de totales al final del archivo original
+    // Saltar o detener en filas de totales / inicio de otra sección (ej. CONTABILIDAD en Paga Todo)
     const firstNonEmpty = String(nonEmpty[0]).trim().toUpperCase();
-    if (/^(TOTAL|SUBTOTAL|GRAN TOTAL)\b/.test(firstNonEmpty)) continue;
+    if (/^(TOTAL|SUBTOTAL|GRAN TOTAL)\b/.test(firstNonEmpty)) {
+      if (modeCfg.stopOnSectionEnd && rows.length > 0) break;
+      continue;
+    }
+    if (
+      modeCfg.stopOnSectionEnd &&
+      /^(CONTABILIDAD|DCOANO|SIVEM)\b/.test(firstNonEmpty)
+    ) {
+      break;
+    }
 
     const record = {};
     let hasMeaningfulData = false;
