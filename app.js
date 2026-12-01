@@ -35,6 +35,19 @@ const MODES = {
       { key: "valor", label: "VALOR", type: "currency", width: 18 },
     ],
   },
+  pdfgeneral: {
+    id: "pdfgeneral",
+    kind: "pdf",
+    label: "PDF GENERAL",
+    title: "PDF GENERAL → Excel (1 sola hoja)",
+    desc: "Convierte cualquier PDF (tablas, reportes, facturas, extractos o listados) en un Excel de una sola hoja, detectando columnas automáticamente por posición.",
+    accept: ".pdf,application/pdf",
+    dropTitle: "Arrastra aquí cualquier archivo PDF",
+    dropSubtitle: "o haz clic para seleccionar uno o varios PDFs desde tu computador",
+    btnText: "Seleccionar PDF",
+    mergedFilename: "PDF_General_Consolidado.xlsx",
+    columns: [],
+  },
   ganagana: {
     id: "ganagana",
     kind: "excel",
@@ -471,6 +484,150 @@ async function parseBancolombiaPdf(file) {
 }
 
 // ============================================================
+// 1B. PARSER PDF GENERAL (cualquier PDF -> columnas automáticas)
+// ============================================================
+
+function buildLineSegments(lineTokens) {
+  const segments = [];
+  for (const tok of lineTokens) {
+    const w = tok.width > 0 ? tok.width : tok.text.length * 4.5;
+    const x1 = tok.x0 + w;
+    const prev = segments[segments.length - 1];
+    if (!prev) {
+      segments.push({ x0: tok.x0, x1, text: tok.text });
+    } else {
+      const avgCharW = Math.max(3.5, Math.min(8, w / Math.max(1, tok.text.length)));
+      const gap = tok.x0 - prev.x1;
+      if (gap <= Math.max(9, avgCharW * 2.3)) {
+        prev.text = `${prev.text} ${tok.text}`.replace(/\s+/g, " ").trim();
+        prev.x1 = Math.max(prev.x1, x1);
+      } else {
+        segments.push({ x0: tok.x0, x1, text: tok.text });
+      }
+    }
+  }
+  return segments;
+}
+
+function clusterColumnAnchors(allLineSegments, tol = 15) {
+  const xs = [];
+  for (const item of allLineSegments) {
+    for (const seg of item.segments) xs.push(seg.x0);
+  }
+  if (xs.length === 0) return [0];
+  xs.sort((a, b) => a - b);
+
+  const clusters = [];
+  for (const x of xs) {
+    const last = clusters[clusters.length - 1];
+    if (!last || x - last.center > tol) {
+      clusters.push({ sum: x, count: 1, center: x });
+    } else {
+      last.sum += x;
+      last.count += 1;
+      last.center = last.sum / last.count;
+    }
+  }
+  return clusters.map((c) => c.center);
+}
+
+function nearestAnchorIdx(x0, anchors) {
+  let best = 0;
+  let bestDist = Math.abs(x0 - anchors[0]);
+  for (let i = 1; i < anchors.length; i++) {
+    const d = Math.abs(x0 - anchors[i]);
+    if (d < bestDist) {
+      bestDist = d;
+      best = i;
+    }
+  }
+  return best;
+}
+
+function looksLikeAmount(str) {
+  const s = String(str || "").trim();
+  if (!s) return false;
+  // Montos con símbolo $, o con separador de miles/decimales, evitando IDs con ceros a la izquierda
+  if (/^0\d+/.test(s)) return false;
+  return /^-?\$?\s*\d{1,3}(,\d{3})+(\.\d{1,2})?$/.test(s) || /^-?\$?\s*\d+\.\d{2}$/.test(s);
+}
+
+async function parseGeneralPdf(file) {
+  const buffer = await file.arrayBuffer();
+  const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
+  const totalPages = pdf.numPages;
+  if (totalPages === 0) throw new Error("El PDF no contiene páginas.");
+
+  const allLineSegments = [];
+  for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
+    showStatus(`Leyendo "${file.name}" — página ${pageNum} de ${totalPages}...`);
+    const page = await pdf.getPage(pageNum);
+    const { tokens } = await extractPageTokens(page);
+    const lines = groupTokensIntoLines(tokens, 3.5);
+    for (const line of lines) {
+      const segs = buildLineSegments(line.tokens);
+      if (segs.length > 0) {
+        allLineSegments.push({ page: pageNum, segments: segs });
+      }
+    }
+  }
+
+  if (allLineSegments.length === 0) {
+    throw new Error(
+      `No se encontró texto seleccionable en "${file.name}" (puede ser un PDF escaneado como imagen).`
+    );
+  }
+
+  const anchors = clusterColumnAnchors(allLineSegments, 15);
+  const rawGrid = allLineSegments.map((item) => {
+    const cells = new Array(anchors.length).fill("");
+    for (const seg of item.segments) {
+      const ci = nearestAnchorIdx(seg.x0, anchors);
+      cells[ci] = cells[ci] ? `${cells[ci]} ${seg.text}` : seg.text;
+    }
+    return { page: item.page, cells };
+  });
+
+  // Eliminar columnas que hayan quedado completamente vacías
+  const nonEmptyCols = [];
+  for (let ci = 0; ci < anchors.length; ci++) {
+    if (rawGrid.some((r) => r.cells[ci] !== "")) nonEmptyCols.push(ci);
+  }
+
+  const columns = [
+    { key: "pagina", label: "Página", type: "id", width: 10 },
+    ...nonEmptyCols.map((_, idx) => ({
+      key: `c${idx}`,
+      label: `Columna ${idx + 1}`,
+      type: "auto",
+      width: 22,
+    })),
+  ];
+
+  const rows = rawGrid.map((r) => {
+    const rec = { pagina: String(r.page) };
+    nonEmptyCols.forEach((origIdx, idx) => {
+      rec[`c${idx}`] = r.cells[origIdx];
+    });
+    return rec;
+  });
+
+  return {
+    name: file.name,
+    baseName: file.name.replace(/\.pdf$/i, ""),
+    mode: "pdfgeneral",
+    metadata: {
+      Fuente: "PDF GENERAL",
+      InfoEncabezado: `${totalPages} página(s) · ${nonEmptyCols.length} columna(s) detectadas`,
+    },
+    columns,
+    rows,
+    totalPages,
+    warnings: [],
+  };
+}
+
+// ============================================================
 // 2. PARSER EXCEL (GanaGana, SuChance, Paga Todo) con SheetJS
 // ============================================================
 
@@ -660,11 +817,12 @@ async function parseRecaudoExcel(file, modeId) {
 // 3. GENERACIÓN DE EXCEL (.xlsx en 1 sola hoja con ExcelJS)
 // ============================================================
 
-async function generateAndDownloadExcel({ modeId, metadata, rows, sheetTitle, filename }) {
+async function generateAndDownloadExcel({ modeId, metadata, rows, columnsOverride, sheetTitle, filename }) {
   const modeCfg = MODES[modeId];
-  const cols = modeCfg.columns;
+  const cols = columnsOverride || modeCfg.columns;
   const colCount = cols.length;
   const isBancolombia = modeId === "bancolombia";
+  const isGeneral = modeId === "pdfgeneral";
   const headerRowNum = isBancolombia ? 6 : 3;
 
   const wb = new ExcelJS.Workbook();
@@ -740,11 +898,13 @@ async function generateAndDownloadExcel({ modeId, metadata, rows, sheetTitle, fi
 
     ws.getRow(5).height = 8;
   } else {
-    // Banner limpio para GanaGana / SuChance / Paga Todo
+    // Banner limpio para PDF GENERAL / GanaGana / SuChance / Paga Todo
     ws.mergeCells(1, 1, 1, colCount);
     const titleCell = ws.getCell(1, 1);
     const extra = metadata.InfoEncabezado ? ` — ${metadata.InfoEncabezado}` : "";
-    titleCell.value = `RECAUDO ${modeCfg.label.toUpperCase()}${extra}`;
+    titleCell.value = isGeneral
+      ? `PDF GENERAL A EXCEL${extra}`
+      : `RECAUDO ${modeCfg.label.toUpperCase()}${extra}`;
     titleCell.font = { name: "Calibri", size: 12, bold: true, color: { argb: "FFFFFFFF" } };
     titleCell.fill = navyFill;
     titleCell.alignment = { horizontal: "left", vertical: "middle", indent: 1 };
@@ -797,6 +957,15 @@ async function generateAndDownloadExcel({ modeId, metadata, rows, sheetTitle, fi
         cell.value = val ?? "";
         cell.numFmt = "@";
         cell.alignment = { horizontal: "left", vertical: "middle" };
+      } else if (col.type === "auto") {
+        if (looksLikeAmount(val)) {
+          cell.value = parseNumericValue(val);
+          cell.numFmt = "#,##0.00";
+          cell.alignment = { horizontal: "right", vertical: "middle" };
+        } else {
+          cell.value = val ?? "";
+          cell.alignment = { horizontal: "left", vertical: "middle" };
+        }
       } else {
         cell.value = val ?? "";
         cell.alignment = { horizontal: "left", vertical: "middle" };
@@ -811,29 +980,31 @@ async function generateAndDownloadExcel({ modeId, metadata, rows, sheetTitle, fi
 
   const endDataRow = startDataRow + rows.length - 1;
 
-  // Fila de TOTAL
-  const totalRowNum = endDataRow + 1;
-  const totalRow = ws.getRow(totalRowNum);
-  totalRow.height = 22;
-  totalRow.getCell(1).value = "TOTAL";
-  if (colCount >= 2) {
-    totalRow.getCell(2).value = `${rows.length} registros`;
-  }
+  // Fila de TOTAL (para Bancolombia y módulos con columna de moneda)
+  if (!isGeneral) {
+    const totalRowNum = endDataRow + 1;
+    const totalRow = ws.getRow(totalRowNum);
+    totalRow.height = 22;
+    totalRow.getCell(1).value = "TOTAL";
+    if (colCount >= 2) {
+      totalRow.getCell(2).value = `${rows.length} registros`;
+    }
 
-  const currencyColIdx = cols.findIndex((c) => c.type === "currency");
-  if (currencyColIdx !== -1) {
-    const colLetter = ws.getColumn(currencyColIdx + 1).letter;
-    const totCell = totalRow.getCell(currencyColIdx + 1);
-    totCell.value = { formula: `SUM(${colLetter}${startDataRow}:${colLetter}${endDataRow})` };
-    totCell.numFmt = "#,##0.00";
-    totCell.alignment = { horizontal: "right", vertical: "middle" };
-  }
+    const currencyColIdx = cols.findIndex((c) => c.type === "currency");
+    if (currencyColIdx !== -1) {
+      const colLetter = ws.getColumn(currencyColIdx + 1).letter;
+      const totCell = totalRow.getCell(currencyColIdx + 1);
+      totCell.value = { formula: `SUM(${colLetter}${startDataRow}:${colLetter}${endDataRow})` };
+      totCell.numFmt = "#,##0.00";
+      totCell.alignment = { horizontal: "right", vertical: "middle" };
+    }
 
-  for (let c = 1; c <= colCount; c++) {
-    const cell = totalRow.getCell(c);
-    cell.font = { name: "Calibri", size: 10, bold: true, color: { argb: "FF1F3864" } };
-    cell.fill = totalFill;
-    cell.border = totalBorder;
+    for (let c = 1; c <= colCount; c++) {
+      const cell = totalRow.getCell(c);
+      cell.font = { name: "Calibri", size: 10, bold: true, color: { argb: "FF1F3864" } };
+      cell.fill = totalFill;
+      cell.border = totalBorder;
+    }
   }
 
   // AutoFilter
@@ -922,7 +1093,7 @@ function renderTabs() {
 }
 
 function renderKpis(current) {
-  const cols = MODES[current.mode].columns;
+  const cols = current.columns || MODES[current.mode].columns;
   const currencyCol = cols.find((c) => c.type === "currency");
 
   if (current.mode === "bancolombia") {
@@ -939,6 +1110,13 @@ function renderKpis(current) {
       <div class="kpi"><span class="kpi-label">Débitos</span><strong id="kpiDebits" class="kpi-value negative">${formatCurrency(debits)}</strong></div>
       <div class="kpi"><span class="kpi-label">Neto</span><strong id="kpiNet" class="kpi-value ${net >= 0 ? "positive" : "negative"}">${formatCurrency(net)}</strong></div>
     `;
+  } else if (current.mode === "pdfgeneral") {
+    kpiGrid.innerHTML = `
+      <div class="kpi"><span class="kpi-label">Modo</span><strong class="kpi-value">PDF GENERAL</strong></div>
+      <div class="kpi"><span class="kpi-label">Páginas leídas</span><strong id="kpiPages" class="kpi-value">${current.totalPages}</strong></div>
+      <div class="kpi"><span class="kpi-label">Filas extraídas</span><strong id="kpiCount" class="kpi-value">${current.rows.length.toLocaleString("en-US")}</strong></div>
+      <div class="kpi"><span class="kpi-label">Columnas detectadas</span><strong id="kpiCols" class="kpi-value">${Math.max(0, cols.length - 1)}</strong></div>
+    `;
   } else {
     let total = 0;
     if (currencyCol) {
@@ -954,7 +1132,7 @@ function renderKpis(current) {
 }
 
 function renderTable(current, query = "") {
-  const cols = MODES[current.mode].columns;
+  const cols = current.columns || MODES[current.mode].columns;
   const q = query.trim().toLowerCase();
 
   // Header
@@ -1069,10 +1247,14 @@ async function handleFiles(fileList) {
   try {
     for (const file of validFiles) {
       try {
-        const res =
-          modeCfg.kind === "pdf"
-            ? await parseBancolombiaPdf(file)
-            : await parseRecaudoExcel(file, state.mode);
+        let res;
+        if (state.mode === "bancolombia") {
+          res = await parseBancolombiaPdf(file);
+        } else if (state.mode === "pdfgeneral") {
+          res = await parseGeneralPdf(file);
+        } else {
+          res = await parseRecaudoExcel(file, state.mode);
+        }
         parsed.push(res);
         if (res.warnings && res.warnings.length > 0) warnings.push(...res.warnings);
       } catch (err) {
@@ -1153,7 +1335,7 @@ searchInput.addEventListener("input", () => {
 downloadBtn.addEventListener("click", async () => {
   const current = state.files[state.activeIndex];
   if (!current) return;
-  const suffix = current.mode === "bancolombia" ? "" : "_Depurado";
+  const suffix = current.mode === "bancolombia" || current.mode === "pdfgeneral" ? "" : "_Depurado";
   const outName = `${current.baseName}${suffix}.xlsx`;
   showStatus(`Generando ${outName}...`);
   try {
@@ -1161,6 +1343,7 @@ downloadBtn.addEventListener("click", async () => {
       modeId: current.mode,
       metadata: current.metadata,
       rows: current.rows,
+      columnsOverride: current.columns,
       sheetTitle: current.baseName,
       filename: outName,
     });
@@ -1178,10 +1361,24 @@ downloadMergedBtn.addEventListener("click", async () => {
   showStatus(`Generando ${outName}...`);
   try {
     const allRows = state.files.flatMap((f) => f.rows);
+    let columnsOverride = undefined;
+    if (modeId === "pdfgeneral") {
+      const maxCols = Math.max(...state.files.map((f) => (f.columns ? f.columns.length : 1)));
+      columnsOverride = [
+        { key: "pagina", label: "Página", type: "id", width: 10 },
+        ...Array.from({ length: Math.max(0, maxCols - 1) }, (_, idx) => ({
+          key: `c${idx}`,
+          label: `Columna ${idx + 1}`,
+          type: "auto",
+          width: 22,
+        })),
+      ];
+    }
     await generateAndDownloadExcel({
       modeId,
       metadata: state.files[0].metadata,
       rows: allRows,
+      columnsOverride,
       sheetTitle: "Consolidado",
       filename: outName,
     });
