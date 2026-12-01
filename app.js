@@ -509,6 +509,92 @@ function buildLineSegments(lineTokens) {
   return segments;
 }
 
+/**
+ * Detecta divisores verticales de columnas mediante proyección horizontal de espacios
+ * en blanco (gutters) a través de todas las líneas tabulares del PDF.
+ * Funciona igual de bien para columnas alineadas a la izquierda, centradas o a la derecha.
+ */
+function detectColumnCutsByGutters(allLines) {
+  const multiTokenLines = allLines.filter((l) => l.tokens.length >= 2);
+  if (multiTokenLines.length < 3) return [];
+
+  let maxX = 0;
+  for (const line of multiTokenLines) {
+    for (const tok of line.tokens) {
+      const w = tok.width > 0 ? tok.width : tok.text.length * 4.5;
+      if (tok.x0 + w > maxX) maxX = tok.x0 + w;
+    }
+  }
+  const widthPx = Math.ceil(maxX) + 2;
+  if (widthPx <= 20) return [];
+
+  // Contar cuántas líneas ocupan cada coordenada X (en píxeles enteros).
+  // Unimos con un pequeño relleno de 2.2pt las palabras contiguas dentro de una misma frase
+  // para que los espacios normales entre palabras (~4-5pt) no generen cortes falsos.
+  const coverage = new Uint32Array(widthPx);
+  for (const line of multiTokenLines) {
+    const lineMask = [];
+    for (const tok of line.tokens) {
+      const w = tok.width > 0 ? tok.width : tok.text.length * 4.5;
+      const start = Math.max(0, Math.floor(tok.x0 - 2.3));
+      const end = Math.min(widthPx - 1, Math.ceil(tok.x0 + w + 2.3));
+      const prev = lineMask[lineMask.length - 1];
+      if (prev && start <= prev[1]) {
+        prev[1] = Math.max(prev[1], end);
+      } else {
+        lineMask.push([start, end]);
+      }
+    }
+    for (const [s, e] of lineMask) {
+      for (let x = s; x <= e; x++) coverage[x]++;
+    }
+  }
+
+  // Encontrar el rango útil [minActiveX, maxActiveX] donde realmente hay tabla
+  const activeThreshold = Math.max(2, Math.floor(multiTokenLines.length * 0.12));
+  let minActiveX = -1;
+  let maxActiveX = -1;
+  for (let x = 0; x < widthPx; x++) {
+    if (coverage[x] >= activeThreshold) {
+      if (minActiveX === -1) minActiveX = x;
+      maxActiveX = x;
+    }
+  }
+  if (minActiveX === -1 || maxActiveX <= minActiveX) return [];
+
+  // Un "gutter" (separador de columna) es una franja vertical dentro de [minActiveX, maxActiveX]
+  // casi vacía (<= 2% de las líneas) con al menos 1px libre después del relleno de palabras.
+  const gutterMaxCov = Math.max(1, Math.floor(multiTokenLines.length * 0.02));
+  const cuts = [];
+  let inGutter = false;
+  let gStart = 0;
+
+  for (let x = minActiveX; x <= maxActiveX; x++) {
+    if (coverage[x] <= gutterMaxCov) {
+      if (!inGutter) {
+        inGutter = true;
+        gStart = x;
+      }
+    } else if (inGutter) {
+      const gEnd = x - 1;
+      const gWidth = gEnd - gStart + 1;
+      if (gWidth >= 1) {
+        cuts.push((gStart + gEnd) / 2);
+      }
+      inGutter = false;
+    }
+  }
+
+  return cuts;
+}
+
+function assignColByCuts(xCenter, cuts) {
+  for (let i = 0; i < cuts.length; i++) {
+    if (xCenter < cuts[i]) return i;
+  }
+  return cuts.length;
+}
+
 function clusterColumnAnchors(allLineSegments, tol = 15) {
   const xs = [];
   for (const item of allLineSegments) {
@@ -547,7 +633,6 @@ function nearestAnchorIdx(x0, anchors) {
 function looksLikeAmount(str) {
   const s = String(str || "").trim();
   if (!s) return false;
-  // Montos con símbolo $, o con separador de miles/decimales, evitando IDs con ceros a la izquierda
   if (/^0\d+/.test(s)) return false;
   return /^-?\$?\s*\d{1,3}(,\d{3})+(\.\d{1,2})?$/.test(s) || /^-?\$?\s*\d+\.\d{2}$/.test(s);
 }
@@ -558,39 +643,62 @@ async function parseGeneralPdf(file) {
   const totalPages = pdf.numPages;
   if (totalPages === 0) throw new Error("El PDF no contiene páginas.");
 
-  const allLineSegments = [];
+  const allLines = [];
   for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
     showStatus(`Leyendo "${file.name}" — página ${pageNum} de ${totalPages}...`);
     const page = await pdf.getPage(pageNum);
     const { tokens } = await extractPageTokens(page);
     const lines = groupTokensIntoLines(tokens, 3.5);
     for (const line of lines) {
-      const segs = buildLineSegments(line.tokens);
-      if (segs.length > 0) {
-        allLineSegments.push({ page: pageNum, segments: segs });
+      if (line.tokens.length > 0) {
+        allLines.push({ page: pageNum, tokens: line.tokens });
       }
     }
   }
 
-  if (allLineSegments.length === 0) {
+  if (allLines.length === 0) {
     throw new Error(
       `No se encontró texto seleccionable en "${file.name}" (puede ser un PDF escaneado como imagen).`
     );
   }
 
-  const anchors = clusterColumnAnchors(allLineSegments, 15);
-  const rawGrid = allLineSegments.map((item) => {
-    const cells = new Array(anchors.length).fill("");
-    for (const seg of item.segments) {
-      const ci = nearestAnchorIdx(seg.x0, anchors);
-      cells[ci] = cells[ci] ? `${cells[ci]} ${seg.text}` : seg.text;
-    }
-    return { page: item.page, cells };
-  });
+  // Estrategia 1: divisores verticales por proyección de espacios en blanco (gutters)
+  const gutterCuts = detectColumnCutsByGutters(allLines);
+  let rawGrid;
+  let colCount;
+
+  if (gutterCuts.length >= 1) {
+    colCount = gutterCuts.length + 1;
+    rawGrid = allLines.map((item) => {
+      const cells = new Array(colCount).fill("");
+      for (const tok of item.tokens) {
+        const w = tok.width > 0 ? tok.width : tok.text.length * 4.5;
+        const ci = assignColByCuts(tok.x0 + w / 2, gutterCuts);
+        cells[ci] = cells[ci] ? `${cells[ci]} ${tok.text}` : tok.text;
+      }
+      return { page: item.page, cells };
+    });
+  } else {
+    // Estrategia 2 (respaldo): agrupación por espacios horizontales
+    const allLineSegments = allLines.map((item) => ({
+      page: item.page,
+      segments: buildLineSegments(item.tokens),
+    }));
+    const anchors = clusterColumnAnchors(allLineSegments, 15);
+    colCount = anchors.length;
+    rawGrid = allLineSegments.map((item) => {
+      const cells = new Array(colCount).fill("");
+      for (const seg of item.segments) {
+        const ci = nearestAnchorIdx(seg.x0, anchors);
+        cells[ci] = cells[ci] ? `${cells[ci]} ${seg.text}` : seg.text;
+      }
+      return { page: item.page, cells };
+    });
+  }
 
   // Eliminar columnas que hayan quedado completamente vacías
   const nonEmptyCols = [];
-  for (let ci = 0; ci < anchors.length; ci++) {
+  for (let ci = 0; ci < colCount; ci++) {
     if (rawGrid.some((r) => r.cells[ci] !== "")) nonEmptyCols.push(ci);
   }
 
